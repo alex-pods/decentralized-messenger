@@ -21,7 +21,7 @@ public partial class PinnedMessagesView : UserControl
         var remove = new MenuItem { Header = pin.RemoveLabel };
         remove.Click += async (_, _) =>
         {
-            if ((pin.Local || await ConfirmSharedUnpin(this)) && chatId == vm.SelectedChat?.Id &&
+            if (await ConfirmSharedUnpin(this) && chatId == vm.SelectedChat?.Id &&
                 vm.ShowingPinnedMessages && vm.PinList.Contains(pin))
                 await vm.RemovePinFromListCommand.ExecuteAsync(pin);
         };

@@ -13,8 +13,7 @@
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Spacing="4">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                          <local:Glyph Data="{StaticResource IcDevice}" Width="14" Height="14" IsVisible="{Binding Local}"/>
-                          <local:Glyph Data="{StaticResource IcPin}" Width="14" Height="14" IsVisible="{Binding !Local}"/>
+                          <local:Glyph Data="{StaticResource IcPin}" Width="14" Height="14"/>
                           <TextBlock Text="{Binding Scope}" Classes="caption"/>
                         </StackPanel>
                         <TextBlock Text="{Binding Text}" FontSize="14" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"/>

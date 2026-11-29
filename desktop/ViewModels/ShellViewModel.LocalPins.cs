@@ -4,7 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace MessengerDesktop;
 
-public sealed record PinListItem(string MessageId, string Text, bool Local, bool CanRemove,
+public sealed record PinListItem(string MessageId, string Text, bool CanRemove,
     bool Mine, string? Sender, string? Time, long? Sequence = null, DateTimeOffset? SentAt = null)
 {
     public string Scope => "Для всех";
@@ -28,7 +28,7 @@ public partial class ShellViewModel
         PinList.Clear();
         if (SelectedChat is { } chat)
         {
-            foreach (var pin in _pins.Select(p => MakePin(p.MessageId, p.Text, false, CanManagePins, p.SenderId, p.SentAt, p.Sequence))
+            foreach (var pin in _pins.Select(p => MakePin(p.MessageId, p.Text, CanManagePins, p.SenderId, p.SentAt, p.Sequence))
                          .OrderByDescending(p => p.Sequence)
                          .ThenByDescending(p => p.SentAt))
                 PinList.Add(pin);
@@ -41,12 +41,12 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(PinListEmpty));
     }
 
-    PinListItem MakePin(string id, string text, bool local, bool canRemove, string? senderId, DateTimeOffset? sentAt, long? sequence)
+    PinListItem MakePin(string id, string text, bool canRemove, string? senderId, DateTimeOffset? sentAt, long? sequence)
     {
         var mine = senderId == _me.Id;
         var name = senderId is { } sender && !mine && IsGroup && _names.TryGetValue(sender, out var knownName)
             ? knownName : null;
-        return new(id, text, local, canRemove, mine, name, sentAt?.ToLocalTime().ToString("dd.MM.yyyy · HH:mm"), sequence, sentAt);
+        return new(id, text, canRemove, mine, name, sentAt?.ToLocalTime().ToString("dd.MM.yyyy · HH:mm"), sequence, sentAt);
     }
 
     [RelayCommand]

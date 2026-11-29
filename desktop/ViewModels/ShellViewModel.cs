@@ -161,7 +161,7 @@ public partial class ShellViewModel : ObservableObject
     PinListItem? ShownPin => _stripPins.Count == 0 ? null : _stripPins[Math.Clamp(_pinIndex, 0, _stripPins.Count - 1)];
     public bool HasPins => ShownPin != null;
     public string PinText => ShownPin is { } pin ? MessageMapper.Trim(pin.Text, 120) : "";
-    public string PinScope => ShownPin?.Local == true ? "Закреплено для себя" : "Закреплено для всех";
+    public string PinScope => "Закреплено для всех";
     public string SelectionHint => SelectedMessage is null ? "" : "Выбрано сообщение";
 
     public event Action<MessageItem>? ScrollToMessage;

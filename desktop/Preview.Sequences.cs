@@ -10,15 +10,12 @@ public static partial class Preview
     {
         using var fixture = JsonDocument.Parse(File.ReadAllText(Environment.GetEnvironmentVariable("MESSENGER_SEQUENCE_FIXTURE")!));
         var data = fixture.RootElement;
-        var transport = new SequenceHistoryTransport();
-        var api = new MessengerClient(Server!, data.GetProperty("token").GetString(), transport);
+        var api = new MessengerClient(Server!, data.GetProperty("token").GetString());
         using var bob = new MessengerClient(Server!, data.GetProperty("bob_token").GetString());
         var me = await api.GetMe();
         var chatId = data.GetProperty("chat_id").GetString()!;
         var otherId = data.GetProperty("other_chat_id").GetString()!;
         var replyTarget = data.GetProperty("reply_target").GetString()!;
-        var oldPin = data.GetProperty("old_pin").GetString()!;
-        LocalPinStore.Save(api.ServerBase, me.Id, [new(chatId, oldPin, "Legacy local pin")]);
         var vm = new ShellViewModel(nav, api, me);
         nav.Go(vm);
         await Until(() => vm.Chats.Count == 2, "Sequence chats did not load");
@@ -45,7 +42,7 @@ public static partial class Preview
         await bob.MarkRead(chatId, vm.Messages[^1].Id);
         await Until(() => vm.Messages[^1].Meta.Contains("прочитано"), "Read event did not use last_read_sequence");
         await Until(() => vm.PinList.Count == 3, "Shared or imported pins did not load");
-        Expect(vm.PinList.Where(p => !p.Local).Select(p => p.Sequence).SequenceEqual([5L, 2L]), "Pins were sorted by ID");
+        Expect(vm.PinList.Select(p => p.Sequence).SequenceEqual([5L, 2L]), "Pins were sorted by ID");
         var visible = vm.Messages.Single(m => m.Sequence == 3);
         vm.SyncPinToVisible(visible);
         Expect(vm.PinText == vm.PinList.Single(p => p.Sequence == 2).Text, "Visible pin selection used ID order");
@@ -74,8 +71,7 @@ public static partial class Preview
         await Until(() => vm.Messages.Count >= 80, "Live sequence messages did not arrive");
         vm.SelectedChat = other;
         vm.SelectedChat = chat;
-        await Until(() => vm.Messages.Count == 50 && vm.PinList.Any(pin => pin.Local && pin.Sequence == 1),
-            "Legacy local pin lost its sequence after reopening the chat");
+        await Until(() => vm.Messages.Count == 50, "Chat did not reopen");
         await OnUiAsync(() => vm.JumpToReply(replyTarget));
         await Until(() => vm.SelectedMessage?.Id == replyTarget, "Reply jump did not load older sequence pages");
         Expect(vm.Messages.Select(m => m.Sequence).SequenceEqual(vm.Messages.Select(m => m.Sequence).Order()),
@@ -93,15 +89,8 @@ public static partial class Preview
         vm.SelectedChat = other;
         await Until(() => vm.Messages.Any(m => m.IsForwarded), "Forwarded message did not load");
         await Shot(window, "sequence-forward-and-chat-order");
-        Console.WriteLine("PASS sequence UI: legacy local pins, multi-page reply jump, forwarding and chat activity order");
+        Console.WriteLine("PASS sequence UI: multi-page reply jump, forwarding and chat activity order");
 
         window.Close();
-    }
-
-    private sealed class SequenceHistoryTransport() : DelegatingHandler(
-        new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
-            base.SendAsync(request, ct);
     }
 }

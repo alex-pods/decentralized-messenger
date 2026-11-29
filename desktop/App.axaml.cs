@@ -17,7 +17,6 @@ public partial class App : Application
             {
                 Appearance.ThemeSettings.FilePath = Path.Combine(Preview.OutDir, "test-appearance.json");
                 Settings.AppPreferences.FilePath = Path.Combine(Preview.OutDir, "test-settings.json");
-                LocalPinStore.DirectoryPath = Path.Combine(Preview.OutDir, "test-pins");
                 Appearance.WallpaperSettings.DirectoryPath = Path.Combine(Preview.OutDir, "test-wallpapers");
                 ServerTrustStore.TestFilePath = Path.Combine(Preview.OutDir, "test-server-trust.json");
             }

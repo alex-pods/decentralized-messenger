@@ -8,7 +8,6 @@ public static class PreferencesCheck
     {
         var directory = Path.Combine(Path.GetTempPath(), "messenger-preferences-" + Guid.NewGuid().ToString("N"));
         var oldPath = AppPreferences.FilePath;
-        var oldPins = LocalPinStore.DirectoryPath;
         Directory.CreateDirectory(directory);
         try
         {
@@ -31,20 +30,13 @@ public static class PreferencesCheck
             Directory.Delete(AppPreferences.FilePath);
             AppPreferences.Update(_ => expected);
             Require(AppPreferences.SaveError == null, "Save error was not cleared after recovery");
-
-            LocalPinStore.DirectoryPath = Path.Combine(directory, "pins");
-            LocalPinStore.Save("https://one.example/api/dev", "u1", [new("c2", "m3", "local pin")]);
-            Require(LocalPinStore.Load("https://one.example/api/dev/", "u1").Single().Text == "local pin", "Local pins did not persist");
-            Require(LocalPinStore.Load("https://one.example/api/dev", "u2").Count == 0 &&
-                LocalPinStore.Load("https://two.example/api/dev", "u1").Count == 0, "Pins leaked across users or servers");
-            Console.WriteLine("PASS preferences: persistence, validation, corruption, write failure/recovery; local pin account/server isolation");
+            Console.WriteLine("PASS preferences: persistence, validation, corruption, write failure/recovery");
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine("FAIL " + ex.Message); return 1; }
         finally
         {
             AppPreferences.FilePath = oldPath;
-            LocalPinStore.DirectoryPath = oldPins;
             Directory.Delete(directory, true);
         }
     }

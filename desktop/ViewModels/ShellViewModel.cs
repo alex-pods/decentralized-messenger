@@ -17,6 +17,8 @@ public partial class ShellViewModel : ObservableObject
     private readonly Navigator _nav;
     private readonly MessengerClient _api;
     private readonly LiveConnection _live;
+    private readonly Local.LocalStore _localStore;
+    private readonly Local.AttachmentCache _attachmentCache;
     private readonly Dictionary<string, string> _names = new();
     private readonly object _avatarLoadsGate = new();
     private readonly Dictionary<string, Task<byte[]?>> _avatarLoads = new();
@@ -176,6 +178,8 @@ public partial class ShellViewModel : ObservableObject
         Messages.CollectionChanged += (_, _) => ScheduleTimelineUpdate();
         _nav = nav;
         _api = api;
+        _localStore = CreateLocalStore(api, me);
+        _attachmentCache = new Local.AttachmentCache(new Local.LocalStoreKey(_api.ServerFingerprint ?? throw new InvalidOperationException("Missing fingerprint."), me.Id));
         _api.AntispamChanged += OnAntispamChanged;
         AntispamRequired = _api.AntispamBlocked;
         _ = _api.DiscoverAntispam();
@@ -201,6 +205,12 @@ public partial class ShellViewModel : ObservableObject
         _ = ReloadChats();
     }
 
+    static Local.LocalStore CreateLocalStore(MessengerClient api, ProfileDto me)
+    {
+        var fingerprint = api.ServerFingerprint ?? throw new InvalidOperationException("Server fingerprint is required before creating local store.");
+        return new Local.LocalStore(new Local.LocalStoreKey(fingerprint, me.Id));
+    }
+
     [RelayCommand] void CloseOverlay()
     {
         ++_searchGeneration;
@@ -214,6 +224,7 @@ public partial class ShellViewModel : ObservableObject
     async Task Logout()
     {
         try { await _api.Logout(); } catch { /* локальную сессию забываем в любом случае */ }
+        ClearLocalStore();
         ForceLogout(null);
     }
 
@@ -223,6 +234,8 @@ public partial class ShellViewModel : ObservableObject
         _closed = true;
         ClearImagePreviews();
         _live.Dispose();
+        _localStore.Dispose();
+        _attachmentCache.Dispose();
         _api.AntispamChanged -= OnAntispamChanged;
         _api.Dispose();
         DisposeItems(Chats);
@@ -233,6 +246,18 @@ public partial class ShellViewModel : ObservableObject
         SetDraftAvatar(null);
         SessionStore.Clear();
         _nav.Go(new LoginViewModel(_nav, _api.ServerBase, error));
+    }
+
+    void ClearLocalStore()
+    {
+        try
+        {
+            var key = new Local.LocalStoreKey(_api.ServerFingerprint ?? "", _me.Id);
+            var dbPath = Local.LocalStore.DbPath(key);
+            if (File.Exists(dbPath)) File.Delete(dbPath);
+            _attachmentCache.Clear();
+        }
+        catch { /* явный logout не должен падеть из-за очистки кэша */ }
     }
 
     void ResetSearch()

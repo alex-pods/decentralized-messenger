@@ -21,14 +21,25 @@ public partial class ShellViewModel
         var chat = SelectedChat;
         if (chat == null) return;
         var request = ++_membersRequest;
+
+        var localMembers = _localStore.ReadMembers(chat.Id);
+        if (request == _membersRequest && SelectedChat?.Id == chat.Id)
+            RenderMembers(chat, localMembers);
+
         var members = await _api.GetMembers(chat.Id);
         if (request != _membersRequest || SelectedChat?.Id != chat.Id) return;
+        _localStore.PutMembers(chat.Id, members);
+        RenderMembers(chat, members);
+    }
+
+    void RenderMembers(ChatItem chat, List<MemberDto> members)
+    {
         var myRole = members.FirstOrDefault(m => m.Id == _me.Id)?.Role ?? "";
         var owner = myRole == "owner";
         var staff = myRole is "owner" or "admin";
-        await Ui(() =>
+        _ = Ui(() =>
         {
-            if (request != _membersRequest || SelectedChat?.Id != chat.Id) return;
+            if (SelectedChat?.Id != chat.Id) return;
             _myRole = myRole;
             DisposeItems(Members);
             foreach (var m in members)

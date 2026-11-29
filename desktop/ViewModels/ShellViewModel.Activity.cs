@@ -30,6 +30,13 @@ public partial class ShellViewModel
         var generation = ++_activityGeneration;
         try
         {
+            var local = _localStore.ReadActivity(chat.Id, ActivityPageSize);
+            if (!_closed && generation == _activityGeneration && SelectedChat?.Id == chat.Id)
+            {
+                if (_activity.Count == 0) HasMoreActivity = local.Count == ActivityPageSize;
+                AddActivity(local);
+            }
+
             var items = await GetActivity(chat.Id);
             if (_closed || generation != _activityGeneration || SelectedChat?.Id != chat.Id) return;
             if (_activity.Count == 0) HasMoreActivity = items.Length == ActivityPageSize;
@@ -43,10 +50,26 @@ public partial class ShellViewModel
 
     async Task<GroupActivityItem[]> GetActivity(string chatId, long? beforeId = null)
     {
+        var local = ReadActivityLocal(chatId, beforeId);
+        if (local.Length == ActivityPageSize) return local;
+
         var path = $"chats/{chatId}/activity";
         if (beforeId is { } id) path += $"?before_id={id}";
-        return await _api.Send<GroupActivityItem[]>(HttpMethod.Get, path, null, default) ?? [];
+        var server = await _api.Send<GroupActivityItem[]>(HttpMethod.Get, path, null, default) ?? [];
+        _localStore.PutActivity(chatId, server);
+        return server;
     }
+
+    GroupActivityItem[] ReadActivityLocal(string chatId, long? beforeId)
+    {
+        var local = _localStore.ReadActivity(chatId, ActivityPageSize);
+        if (beforeId is { } id)
+            local = local.Where(item => item.Id < id).ToList();
+        return local.ToArray();
+    }
+
+    GroupActivityItem[] ReadOlderActivity(string chatId, long beforeId) =>
+        ReadActivityLocal(chatId, beforeId);
 
     void AddActivity(IEnumerable<GroupActivityItem> items)
     {

@@ -34,7 +34,7 @@ public partial class ShellViewModel
             if (ct.IsCancellationRequested) return;
             try
             {
-                var bytes = await _api.GetAttachment(item.Attachment.Id, ct);
+                var bytes = await GetAttachmentCached(item.Attachment.Id, ct);
                 var bitmap = await Task.Run(() => ImagePreviewItem.Decode(bytes), ct);
                 if (ct.IsCancellationRequested) { bitmap.Dispose(); return; }
                 item.Bitmap = bitmap;
@@ -58,10 +58,27 @@ public partial class ShellViewModel
         DisposeItems(ImagePreviews);
     }
 
+    async Task<byte[]> GetAttachmentCached(long attachmentId, CancellationToken ct)
+    {
+        var cached = _attachmentCache.Get(attachmentId);
+        if (cached is not null) return cached;
+        var bytes = await _api.GetAttachment(attachmentId, ct);
+        _attachmentCache.Put(attachmentId, bytes);
+        return bytes;
+    }
+
     void AttachmentAdded(WsEventDto e)
     {
-        if (e.ChatId != SelectedChat?.Id || e.Attachment is not { IsImage: true } attachment ||
-            e.MessageId != attachment.MessageId) return;
+        if (e.Attachment is not { } attachment || e.MessageId != attachment.MessageId) return;
+        _localStore.PutAttachmentMetadata([attachment]);
+        var local = e.ChatId is not null ? _localStore.ReadMessage(attachment.MessageId) : null;
+        if (local is not null && local.Attachments?.All(a => a.Id != attachment.Id) != false)
+        {
+            local.Attachments ??= new List<AttachmentDto>();
+            local.Attachments.Add(attachment);
+            _localStore.PutMessages(e.ChatId!, [local]);
+        }
+        if (e.ChatId != SelectedChat?.Id || !attachment.IsImage) return;
         var message = Messages.FirstOrDefault(m => m.Id == attachment.MessageId);
         if (message == null || message.IsDeleted || message.Images.Any(a => a.Id == attachment.Id)) return;
         message.Images = [.. message.Images, attachment];

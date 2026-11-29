@@ -78,7 +78,6 @@ public sealed class LiveConnection : IDisposable
     async Task Session(CancellationToken ct)
     {
         using var ws = new ClientWebSocket();
-        ws.Options.SetRequestHeader("Messenger-Message-Relay", "1");
         await _api.ConnectAuthenticatedSocket(ws, _api.WebSocketUri(), ct);
         _ws = ws;
         State?.Invoke("онлайн");

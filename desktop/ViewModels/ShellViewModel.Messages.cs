@@ -11,8 +11,8 @@ public partial class ShellViewModel
         try
         {
             Error = null;
-            var membersTask = FetchHistoryMembers(chat.Id);
-            var messagesTask = FetchHistory(chat.Id, 50);
+            var membersTask = _api.GetMembers(chat.Id);
+            var messagesTask = _api.GetMessages(chat.Id);
             await Task.WhenAll(membersTask, messagesTask);
             var members = await membersTask;
             var messages = await messagesTask;
@@ -38,8 +38,8 @@ public partial class ShellViewModel
         var chat = SelectedChat;
         if (chat == null) return;
         var gen = _openGen;
-        var members = await FetchHistoryMembers(chat.Id);
-        var messages = await FetchHistory(chat.Id, 50, preferCacheOnError: false);
+        var members = await _api.GetMembers(chat.Id);
+        var messages = await _api.GetMessages(chat.Id);
         if (gen != _openGen || SelectedChat?.Id != chat.Id) return;
         await Ui(() => Fill(chat, members, messages, replace: true));
         await LoadPins(chat, gen);
@@ -56,34 +56,22 @@ public partial class ShellViewModel
         var chat = SelectedChat;
         if (chat == null) return;
         var gen = _openGen;
-        var afterSequence = Math.Max(0, (FirstStoredMessage()?.Sequence ?? 1) - 1);
+        var afterSequence = Math.Max(0, (Messages.FirstOrDefault()?.Sequence ?? 1) - 1);
         try
         {
             while (true)
             {
-                var version = HistoryVersion(chat.Id);
-                var page = await FetchHistory(chat.Id, 50, afterSequence: afterSequence);
+                var page = await _api.GetMessages(chat.Id, afterSequence: afterSequence);
                 if (gen != _openGen || SelectedChat?.Id != chat.Id) return;
                 await Ui(() =>
                 {
                     if (!SameChat(gen, chat.Id)) return;
-                    if (version == HistoryVersion(chat.Id))
-                    {
-                        var through = page.Count >= 50 ? page[^1].Sequence : long.MaxValue;
-                        var returned = page.Select(m => m.Id).ToHashSet();
-                        foreach (var removed in Messages.Where(m => !m.IsRelayed && m.Sequence > afterSequence &&
-                                     m.Sequence <= through && !returned.Contains(m.Id)).ToArray())
-                        {
-                            Messages.Remove(removed);
-                            UpdateLocalPin(chat.Id, removed.Id, null);
-                        }
-                    }
                     MergePage(SelectedChat!, page);
                 });
                 if (page.Count < 50) break;
                 afterSequence = page[^1].Sequence;
             }
-            if (LastStoredMessage() is { } last)
+            if (Messages.LastOrDefault() is { } last)
             {
                 try { await _api.MarkRead(chat.Id, last.Id); } catch { }
             }
@@ -105,7 +93,6 @@ public partial class ShellViewModel
         if (!replace) return;
         Messages.Clear();
         foreach (var m in messages) Messages.Add(MessageMapper.ToItem(m, _me.Id, NameOf));
-        RestoreRelays(chat.Id);
         HasMore = messages.Count >= 50;
         if (messages.Count == 0)
         {
@@ -125,12 +112,12 @@ public partial class ShellViewModel
         if (chat == null || !HasOlderTimeline || Busy) return;
         var gen = _openGen;
         var fetch = ++_historyFetch;
-        var beforeSequence = HasMore ? FirstStoredMessage()?.Sequence : null;
+        var beforeSequence = HasMore ? Messages.FirstOrDefault()?.Sequence : null;
         var beforeActivity = HasMoreActivity ? _activity.Keys.Min() : (long?)null;
         Busy = true;
         try
         {
-            var page = beforeSequence is { } sequence ? await FetchHistory(chat.Id, 50, beforeSequence: sequence) : null;
+            var page = beforeSequence is { } sequence ? await _api.GetMessages(chat.Id, beforeSequence: sequence) : null;
             if (fetch != _historyFetch || !SameChat(gen, chat.Id)) return;
             await Ui(() =>
             {
@@ -177,9 +164,7 @@ public partial class ShellViewModel
         try
         {
             Error = null;
-            if (RelayArmed)
-                await SendRelay(chat, text, submitted);
-            else if (Editing is { } ed)
+            if (Editing is { } ed)
             {
                 await _api.EditMessage(ed.Id, text);
                 CompleteCompose(chat.Id, submitted, editing: true);
@@ -189,7 +174,7 @@ public partial class ShellViewModel
             {
                 // client_ref: повтор после сетевого сбоя не создаст дубль
                 var clientRef = Guid.NewGuid().ToString("N");
-                var afterSequence = LastStoredMessage()?.Sequence ?? 0;
+                var afterSequence = Messages.LastOrDefault()?.Sequence ?? 0;
                 await _api.SendMessage(chat.Id, text, ReplyTo?.Id, clientRef);
                 CompleteCompose(chat.Id, submitted, editing: false);
                 // Capture order before sending; the WS response may already be in the list.
@@ -204,13 +189,13 @@ public partial class ShellViewModel
     async Task ForwardTo(ChatItem? target)
     {
         var source = ForwardSource;
-        if (Overlay != "forward" || target == null || source is not { IsDeleted: false, IsNotStored: false } ||
+        if (Overlay != "forward" || target == null || source is not { IsDeleted: false } ||
             Busy || _api.AntispamBlocked || !Chats.Any(chat => chat.Id == target.Id)) return;
         Busy = true;
         try
         {
             Error = null;
-            var afterSequence = SelectedChat?.Id == target.Id ? LastStoredMessage()?.Sequence ?? 0 : 0;
+            var afterSequence = SelectedChat?.Id == target.Id ? Messages.LastOrDefault()?.Sequence ?? 0 : 0;
             await _api.ForwardMessage(source.Id, target.Id);
             if (ReferenceEquals(ForwardSource, source)) Overlay = "";
             if (SelectedChat?.Id == target.Id) await MergeAfter(target, afterSequence);
@@ -227,13 +212,13 @@ public partial class ShellViewModel
         {
             while (true)
             {
-                var page = await FetchHistory(chat.Id, 50, afterSequence: afterSequence);
+                var page = await _api.GetMessages(chat.Id, afterSequence: afterSequence);
                 if (gen != _openGen || SelectedChat?.Id != chat.Id) return;
                 await Ui(() => { if (SameChat(gen, chat.Id)) MergePage(chat, page); });
                 if (page.Count < 50) break;
                 afterSequence = page[^1].Sequence;
             }
-            if (LastStoredMessage() is { } last)
+            if (Messages.LastOrDefault() is { } last)
             {
                 try { await _api.MarkRead(chat.Id, last.Id); } catch { }
             }
@@ -259,7 +244,6 @@ public partial class ShellViewModel
                 existing.Forwarded = fresh.Forwarded;
                 existing.ForwardedTip = fresh.ForwardedTip;
                 existing.IsDeleted = fresh.IsDeleted;
-                existing.IsNotStored = fresh.IsNotStored;
                 existing.Images = fresh.Images;
                 existing.SetReactions(fresh.ReactionUsers);
             }
@@ -272,23 +256,9 @@ public partial class ShellViewModel
     {
         try
         {
-            var version = HistoryVersion(chat.Id);
-            List<PinDto> pins;
-            var offline = false;
-            try
-            {
-                pins = await _api.GetPins(chat.Id);
-                if (version == HistoryVersion(chat.Id))
-                    CacheHistory(store => store.SavePins(chat.Id, pins));
-            }
-            catch (Exception ex) when (CanUseLocalHistory(ex))
-            {
-                pins = await ReadLocalHistory(store => store.ReadPins(chat.Id)) ?? [];
-                offline = true;
-            }
+            var pins = await _api.GetPins(chat.Id);
             if (gen != _openGen || SelectedChat?.Id != chat.Id) return;
             await Ui(() => ReplacePins(pins));
-            if (!offline) await UpgradeLocalPinSequences(chat, gen);
         }
         catch (Exception ex)
         {
@@ -410,7 +380,7 @@ public partial class ShellViewModel
         Busy = true;
         var older = new List<MessageDto>();
         var hasMore = HasMore;
-        var beforeSequence = FirstStoredMessage()?.Sequence;
+        var beforeSequence = Messages.FirstOrDefault()?.Sequence;
         try
         {
             while (older.All(m => m.Id != messageId))
@@ -418,7 +388,7 @@ public partial class ShellViewModel
                 if (!SameJump(gen, jump, chat.Id)) return;
                 if (beforeSequence is null || !hasMore)
                     break;
-                var page = await FetchHistory(chat.Id, 50, beforeSequence: beforeSequence.Value);
+                var page = await _api.GetMessages(chat.Id, beforeSequence: beforeSequence.Value);
                 if (fetch != _historyFetch || !SameJump(gen, jump, chat.Id)) return;
                 if (page.Count == 0 || page[0].Sequence >= beforeSequence)
                 {
@@ -494,7 +464,6 @@ public partial class ShellViewModel
             if (SelectedIsPinned)
             {
                 await _api.UnpinMessage(chat.Id, message.Id);
-                CacheSharedPin(chat.Id, message.Id, null);
                 if (SelectedChat?.Id == chat.Id) RemovePin(message.Id);
             }
             else
@@ -510,14 +479,13 @@ public partial class ShellViewModel
                     Text = message.Text,
                     ContentState = message.IsDeleted ? "deleted" : "stored"
                 };
-                CacheSharedPin(chat.Id, message.Id, pinned);
                 if (SelectedChat?.Id == chat.Id) UpsertPin(pinned);
             }
         }
         catch (Exception ex) { Error = Friendly(ex); }
     }
 
-    [RelayCommand] void Reply() { if (SelectedMessage is { IsRelayed: false }) { Editing = null; ReplyTo = SelectedMessage; } }
+    [RelayCommand] void Reply() { if (SelectedMessage is { }) { Editing = null; ReplyTo = SelectedMessage; } }
     [RelayCommand] void BeginEdit() { if (CanEdit && SelectedMessage != null) { if (Editing == null) _beforeEdit = Draft; ReplyTo = null; Editing = SelectedMessage; Draft = SelectedMessage.Text; } }
     [RelayCommand] void ShowForward() { if (CanForward) Overlay = "forward"; }
     [RelayCommand] void CancelCompose() { if (Editing != null) Draft = _beforeEdit; ReplyTo = null; Editing = null; }
@@ -529,11 +497,6 @@ public partial class ShellViewModel
     async Task DeleteForMe()
     {
         if (SelectedMessage == null) return;
-        if (SelectedMessage.IsRelayed)
-        {
-            DismissRelay(SelectedMessage.Id);
-            return;
-        }
         await Delete(SelectedMessage.Id, false);
     }
 
@@ -551,7 +514,7 @@ public partial class ShellViewModel
 
     async Task ToggleReactionFor(MessageItem? msg, string? emoji)
     {
-        if (msg == null || msg.IsDeleted || msg.IsRelayed || string.IsNullOrEmpty(emoji) || _reactionBusy) return;
+        if (msg == null || msg.IsDeleted || string.IsNullOrEmpty(emoji) || _reactionBusy) return;
         _reactionBusy = true;
         try
         {
@@ -579,13 +542,7 @@ public partial class ShellViewModel
         try
         {
             Error = null;
-            var deletingChat = SelectedChat;
             await _api.DeleteMessage(id, everyone);
-            if (deletingChat != null)
-            {
-                CacheMessageRemoval(deletingChat.Id, id, everyone);
-                UpdateLocalPin(deletingChat.Id, id, null);
-            }
             SelectedMessage = null;
             await ReloadMessages();
         }
@@ -596,7 +553,6 @@ public partial class ShellViewModel
     void Apply(WsEventDto e)
     {
         if (_closed) return;
-        CacheEvent(e);
         switch (e.Type)
         {
             case "followed" when e.ChatId == SelectedChat?.Id:
@@ -606,14 +562,10 @@ public partial class ShellViewModel
             case "message" when e.Message != null:
                 Incoming(e.ChatId, e.Message, unread: e.Message.SenderId != _me.Id);
                 break;
-            case "message_relayed" when e.ChatId is { } relayChat && e.Message is { } relay:
-                ReceiveRelay(relayChat, relay);
-                break;
             case "attachment_added":
                 AttachmentAdded(e);
                 break;
             case "message_edited" when e.Message != null:
-                UpdateLocalPin(e.Message.ChatId, e.Message.Id, MessageMapper.Body(e.Message));
                 Incoming(e.ChatId, e.Message, unread: false);
                 if (e.ChatId == SelectedChat?.Id)
                 {
@@ -634,8 +586,6 @@ public partial class ShellViewModel
             case "message_deleted":
                 if (e.ChatId == SelectedChat?.Id && e.MessageId == _imageMessageId && Overlay == "images")
                     CloseOverlay();
-                if (e.ChatId is { } deletedChat && e.MessageId is { } deletedId)
-                    UpdateLocalPin(deletedChat, deletedId, null);
                 if (e.ForEveryone != false && e.MessageId is { } dropped)
                     RemovePin(dropped);
                 if (e.ForEveryone == false && e.ChatId == SelectedChat?.Id && e.MessageId is { } hid)
@@ -654,7 +604,7 @@ public partial class ShellViewModel
                 break;
             case "chat_hidden":
             case "chat_deleted":
-                if (e.ChatId is { } removedChat) DropChat(removedChat, purgePins: e.Type == "chat_deleted");
+                if (e.ChatId is { } removedChat) DropChat(removedChat);
                 _ = ReloadChats();
                 break;
             case "avatar_changed" when e.UserId is { } userId:
@@ -664,7 +614,7 @@ public partial class ShellViewModel
             case "member_removed":
             case "member_left":
                 if (e.UserId == _me.Id && e.ChatId is { } left)
-                    DropChat(left, purgePins: true);
+                    DropChat(left);
                 else if (e.ChatId == SelectedChat?.Id)
                 {
                     _ = LoadGroupActivity(SelectedChat);
@@ -691,7 +641,7 @@ public partial class ShellViewModel
                 {
                     foreach (var m in Messages)
                     {
-                        if (!m.Mine || m.IsRelayed || m.Sequence > upto || m.Meta.Contains("прочитано")) continue;
+                        if (!m.Mine || m.Sequence > upto || m.Meta.Contains("прочитано")) continue;
                         m.Meta = m.Meta.Replace(" · доставлено", "") + " · прочитано";
                     }
                 }
@@ -722,13 +672,12 @@ public partial class ShellViewModel
         {
             var fresh = MessageMapper.ToItem(message, _me.Id, NameOf);
             existing.Text = fresh.Text;
-            if (message.Attachments != null || fresh.IsDeleted || fresh.IsNotStored)
+            if (message.Attachments != null || fresh.IsDeleted)
                 existing.Images = fresh.Images;
             existing.Meta = fresh.Meta;
             existing.Forwarded = fresh.Forwarded;
             existing.ForwardedTip = fresh.ForwardedTip;
             existing.IsDeleted = fresh.IsDeleted;
-            existing.IsNotStored = fresh.IsNotStored;
             existing.SetReactions(fresh.ReactionUsers);
             UpdateReplyPreviews();
         }
@@ -737,7 +686,7 @@ public partial class ShellViewModel
     void TouchPreview()
     {
         if (SelectedChat == null) return;
-        var last = LastStoredMessage();
+        var last = Messages.LastOrDefault();
         if (last == null)
         {
             SelectedChat.SetPreview(null, null);
@@ -771,5 +720,13 @@ public partial class ShellViewModel
             .ThenByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).ToList();
         var target = ordered.IndexOf(chat);
         if (target != index) Chats.Move(index, target);
+    }
+
+    void InsertInOrder(MessageItem item)
+    {
+        var index = Messages.Count;
+        while (index > 0 && Messages[index - 1].Sequence > item.Sequence) index--;
+        if (index > 0 && Messages[index - 1].Id == item.Id) return;
+        Messages.Insert(index, item);
     }
 }

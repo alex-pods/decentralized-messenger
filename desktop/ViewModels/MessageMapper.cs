@@ -8,7 +8,6 @@ public static class MessageMapper
     public static string Body(MessageDto m) => m.ContentState switch
     {
         "deleted" => "Сообщение удалено",
-        "not_stored" when string.IsNullOrEmpty(m.Text) => "Текст не сохранён на сервере",
         _ => m.Text ?? ""
     };
 
@@ -69,7 +68,6 @@ public static class MessageMapper
     public static MessageItem ToItem(MessageDto m, string myId, Func<string, string> nameOf)
     {
         var meta = FormatTime(m.SentAt);
-        if (m.ContentState == "relayed") meta += " · без хранения";
         if (m.EditedAt != null) meta += " · изменено";
         if (m.SenderId == myId && m.ReadAt != null) meta += " · прочитано";
         else if (m.SenderId == myId && m.DeliveredAt != null) meta += " · доставлено";
@@ -88,11 +86,9 @@ public static class MessageMapper
             ReplyToId = m.ReplyToId,
             Forwarded = m.ForwardedFrom is { } f ? "↪ Переслано от " + f.AuthorName : "",
             ForwardedTip = m.ForwardedFrom is { } g ? "Отправлено " + FormatDateTime(g.OriginalSentAt) : "",
-            IsDeleted = m.ContentState == "deleted",
-            IsNotStored = m.ContentState is "not_stored" or "relayed",
-            IsRelayed = m.ContentState == "relayed"
+            IsDeleted = m.ContentState == "deleted"
         };
-        item.Images = m.ContentState is "deleted" or "not_stored" or "relayed" ? [] :
+        item.Images = m.ContentState == "deleted" ? [] :
             m.Attachments?.Where(a => a.IsImage).DistinctBy(a => a.Id).ToArray() ?? [];
         item.SetReactions(ReactionMap(m.Reactions));
         return item;

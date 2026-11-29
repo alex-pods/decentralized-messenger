@@ -10,7 +10,6 @@ internal static class CapabilitiesEndpoints
     {
         app.MapGet("/capabilities", (AntispamService antispam, AntispamMediaCatalog media) => Results.Ok(new
         {
-            message_relay = true,
             antispam = new { enabled = antispam.Enabled, protocol = 1, concentration = antispam.Enabled && media.Available }
         }))
         .WithMetadata(new PublicRead())

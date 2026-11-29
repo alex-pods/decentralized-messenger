@@ -42,8 +42,7 @@ public static class WsEndpoints
             var tokenHash = SessionTokenHash.Compute(CurrentUser.GetToken(context));
 
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
-            using var connection = registry.Register(userId, socket, tokenHash,
-                supportsRelay: context.Request.Headers["Messenger-Message-Relay"] == "1");
+            using var connection = registry.Register(userId, socket, tokenHash);
 
             using var receiveLifetime = CancellationTokenSource.CreateLinkedTokenSource(
                 context.RequestAborted,

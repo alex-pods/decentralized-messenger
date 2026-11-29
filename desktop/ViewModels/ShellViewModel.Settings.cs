@@ -23,7 +23,7 @@ public partial class ShellViewModel
     /// <summary>Действие по двойному клику на сообщение. Возвращает true, если нужно вернуть фокус в поле ввода.</summary>
     public bool ActivateMessage(MessageItem message)
     {
-        if (!HasChat || message.IsDeleted || message.IsNotStored) return false;
+        if (!HasChat || message.IsDeleted) return false;
         var prefs = AppPreferences.Current;
         switch (prefs.DoubleClick)
         {

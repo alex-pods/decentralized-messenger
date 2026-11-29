@@ -9,9 +9,9 @@ public sealed class WsConnectionRegistry
     private int shuttingDown;
     private readonly ConcurrentDictionary<Guid, WsConnection> connections = new();
 
-    public WsConnection Register(string userId, WebSocket socket, string tokenHash, bool supportsRelay = false)
+    public WsConnection Register(string userId, WebSocket socket, string tokenHash)
     {
-        var connection = new WsConnection(userId, socket, tokenHash, supportsRelay);
+        var connection = new WsConnection(userId, socket, tokenHash);
 
         if (!connections.TryAdd(connection.Id, connection))
             throw new InvalidOperationException("Duplicate connection ID.");

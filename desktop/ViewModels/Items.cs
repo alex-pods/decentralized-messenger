@@ -72,17 +72,15 @@ public partial class MessageItem : TimelineItem
     public string SenderId { get; init; } = "";
     public string SenderName { get; init; } = "";
     public bool Mine { get; init; }
-    public bool IsRelayed { get; init; }
     [ObservableProperty] private string _text = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(VisibleMeta))] private string _meta = "";
     public string? ReplyToId { get; init; }
     [ObservableProperty] private string _replyAuthor = "";
     [ObservableProperty] private string _reply = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasImages))] private bool _isDeleted;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasImages))] private bool _isNotStored;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasImages)), NotifyPropertyChangedFor(nameof(VisibleImages))]
     private IReadOnlyList<AttachmentDto> _images = Array.Empty<AttachmentDto>();
-    public bool HasImages => !IsDeleted && !IsNotStored && Images.Count > 0;
+    public bool HasImages => !IsDeleted && Images.Count > 0;
     public IReadOnlyList<AttachmentDto> VisibleImages => Images.Take(4).ToArray();
     [ObservableProperty] private string _forwarded = "";
     [ObservableProperty] private string _forwardedTip = "";

@@ -27,7 +27,6 @@ public static class MessageResponseFactory
         var state = msg.ContentState switch
         {
             MessageContentState.Stored => "stored",
-            MessageContentState.NotStored => "not_stored",
             MessageContentState.Deleted => "deleted",
             _ => throw new ArgumentOutOfRangeException(nameof(msg.ContentState))
         };

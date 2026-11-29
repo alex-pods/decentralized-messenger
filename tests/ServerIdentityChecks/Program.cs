@@ -14,7 +14,6 @@ try
     (Preview.Server, Preview.OutDir) = ("identity-check", directory);
     await CheckCredentials();
     await CheckRunningServers(directory);
-    LocalHistoryChecks.Run(directory);
 }
 finally
 {
@@ -81,7 +80,6 @@ static async Task CheckRunningServers(string directory)
     live.SessionRevoked += () => identityRejected.TrySetException(new Exception("Impostor received the WebSocket token"));
     Task liveLoop;
     SessionStore.Saved saved;
-    RelayChecks.Fixture relay;
     string userId;
     using (var host = await Start(firstPort, state, encryptionKey))
     {
@@ -100,7 +98,6 @@ static async Task CheckRunningServers(string directory)
         Expect(string.IsNullOrEmpty(originalClient.WebSocketUri().Query), "WebSocket URL still carries credentials");
         liveLoop = live.RunAsync();
         await connected.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        relay = await RelayChecks.Run(originalClient, userId, state);
     }
 
     Expect(File.Exists(state + ".identity.key"), "Backend key was not persisted alongside the database");
@@ -124,7 +121,6 @@ static async Task CheckRunningServers(string directory)
         using var client = SessionStore.ConnectSaved(saved, newAddress);
         Expect((await client.GetMe()).Id == userId && client.ServerFingerprint == saved.ServerFingerprint,
             "Restart or address change lost server identity or account");
-        await RelayChecks.CheckRestart(client, relay, state);
         SessionStore.Save(client);
         var updated = SessionStore.Load();
         Expect(updated?.Server == newAddress && updated.ServerFingerprint == saved.ServerFingerprint,

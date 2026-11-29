@@ -7,8 +7,7 @@ namespace Messenger.Api.Realtime;
 public sealed class WsConnection(
     string userId,
     WebSocket socket,
-    string tokenHash,
-    bool supportsRelay = false) : IDisposable
+    string tokenHash) : IDisposable
 {
     private readonly ConcurrentDictionary<string, byte> followedChats = new();
 
@@ -27,7 +26,6 @@ public sealed class WsConnection(
     public string UserId { get; } = userId;
     public WebSocket Socket { get; } = socket;
     public string TokenHash { get; } = tokenHash;
-    public bool SupportsRelay { get; } = supportsRelay;
     public CancellationToken Closed => closed.Token;
 
     public void Follow(string chatId) =>

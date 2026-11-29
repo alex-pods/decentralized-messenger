@@ -9,15 +9,6 @@ public sealed class SessionAuthenticationMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context, IAuthService auth)
     {
-        if (context.GetEndpoint()?.Metadata.GetMetadata<MessageRelayEndpoints.RelayBody>() != null)
-        {
-            const int maxRelayBytes = 32768;
-            var feature = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
-            if (feature is { IsReadOnly: false }) feature.MaxRequestBodySize = maxRelayBytes;
-            context.Response.Headers.CacheControl = "no-store";
-            if (context.Request.ContentLength > maxRelayBytes)
-                throw AppException.PayloadTooLarge("Relay request is too large");
-        }
         if (context.Request.Path.StartsWithSegments("/themes"))
         {
             var size = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();

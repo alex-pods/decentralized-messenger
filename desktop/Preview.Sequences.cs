@@ -95,100 +95,13 @@ public static partial class Preview
         await Shot(window, "sequence-forward-and-chat-order");
         Console.WriteLine("PASS sequence UI: legacy local pins, multi-page reply jump, forwarding and chat activity order");
 
-        await AuditRelay(window, vm, api, bob, chatId, otherId);
-        transport.Offline = true;
-        vm.SelectedChat = vm.Chats.Single(c => c.Id == otherId);
-        vm.SelectedChat = vm.Chats.Single(c => c.Id == chatId);
-        await Until(() => vm.Messages.Count == 50 && vm.Messages[^1].Text == "Older history check 54" &&
-            vm.Error?.Contains("история с устройства") == true, "Offline history did not load from disk");
-        await OnUiAsync(() => vm.JumpToReply(replyTarget));
-        await Until(() => vm.SelectedMessage?.Id == replyTarget, "Offline reply jump did not page through saved history");
-        Expect(vm.PinList.Any(pin => pin.Local && pin.MessageId == oldPin), "Offline personal pin was missing");
-        transport.Offline = false;
-        transport.DeniedChat = chatId;
-        vm.SelectedChat = vm.Chats.Single(c => c.Id == otherId);
-        vm.SelectedChat = vm.Chats.Single(c => c.Id == chatId);
-        await Until(() => vm.Chats.All(c => c.Id != chatId) && vm.SelectedChat == null && vm.Messages.Count == 0,
-            "The client fell back to cache for a denied chat");
-        Console.WriteLine("PASS local history UI: offline reopen, cached reply jump and pins, access denied clears the chat");
         window.Close();
-    }
-
-    private static async Task AuditRelay(Window window, ShellViewModel vm, MessengerClient api, MessengerClient bob,
-        string chatId, string otherId)
-    {
-        using var socket = new System.Net.WebSockets.ClientWebSocket();
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var ct = deadline.Token;
-        socket.Options.SetRequestHeader("Messenger-Message-Relay", "1");
-        await bob.ConnectAuthenticatedSocket(socket, bob.WebSocketUri(), ct);
-        await ReadEvent("connected");
-        await socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(new { action = "follow", chat_id = chatId }).AsMemory(),
-            System.Net.WebSockets.WebSocketMessageType.Text, true, ct);
-        await ReadEvent("followed");
-
-        vm.SelectedChat = vm.Chats.Single(chat => chat.Id == chatId);
-        await Until(() => vm.CanToggleRelay && vm.Messages.Count == 50, "Relay control did not become available");
-        const string text = "Live only from the Desktop composer";
-        vm.ToggleRelayCommand.Execute(null);
-        vm.Draft = text;
-        vm.SelectedChat = vm.Chats.Single(chat => chat.Id == otherId);
-        Expect(!vm.RelayArmed, "Relay mode affected an unrelated chat");
-        vm.SelectedChat = vm.Chats.Single(chat => chat.Id == chatId);
-        Expect(vm.RelayArmed && vm.Draft == text, "Returning to a relay draft switched it back to stored mode");
-        await Until(() => vm.Messages.Count == 50, "Relay chat did not reopen");
-        await OnUiAsync(() => vm.SendCommand.ExecuteAsync(null));
-        var outgoing = await ReadEvent("message_relayed");
-        Expect(outgoing.Message?.Text == text && vm.Messages.LastOrDefault()?.IsRelayed == true &&
-            !vm.RelayArmed && vm.Draft.Length == 0, "Relay composer did not send or reset correctly");
-
-        var replyId = chatId + "." + Guid.NewGuid().ToString("N");
-        await bob.RelayMessage(chatId, replyId, "Live only from Bob");
-        await Until(() => vm.Messages.Any(message => message.Id == replyId && message.IsRelayed), "Live incoming text was not shown");
-        vm.SelectedChat = vm.Chats.Single(chat => chat.Id == otherId);
-        vm.SelectedChat = vm.Chats.Single(chat => chat.Id == chatId);
-        await Until(() => vm.Messages.Count == 52, "Relay disappeared while the session was still open");
-        await Shot(window, "sequence-relay");
-
-        var stored = new LocalHistoryStore(api.ServerFingerprint!, (await api.GetMe()).Id);
-        Expect(stored.ReadMessages(chatId, 100).All(message => message.ContentState != "relayed"),
-            "The Desktop cache recorded live messages");
-        Expect((await api.GetMessages(chatId)).All(message => message.Id != outgoing.Message!.Id && message.Id != replyId),
-            "The relay became part of regular history");
-        foreach (var id in new[] { outgoing.Message!.Id, replyId })
-        {
-            vm.SelectedMessage = vm.Messages.Single(message => message.Id == id);
-            Expect(!vm.CanPinLocally && !vm.CanForward && !vm.CanDeleteEveryone, "Stored message actions were exposed on a relay");
-            await OnUiAsync(() => vm.DeleteForMeCommand.ExecuteAsync(null));
-        }
-        Console.WriteLine("PASS relay UI: per-chat draft mode, two-way rendering, session-only history and local dismissal");
-
-        async Task<WsEventDto> ReadEvent(string type)
-        {
-            var buffer = new byte[8192];
-            while (true)
-            {
-                var frame = await socket.ReceiveAsync(buffer.AsMemory(), ct);
-                if (!frame.EndOfMessage || frame.MessageType != System.Net.WebSockets.WebSocketMessageType.Text)
-                    throw new Exception("Invalid relay test frame");
-                var evt = JsonSerializer.Deserialize<WsEventDto>(buffer.AsSpan(0, frame.Count), MessengerClient.Json);
-                if (evt?.Type == type) return evt;
-            }
-        }
     }
 
     private sealed class SequenceHistoryTransport() : DelegatingHandler(
         new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
-        internal volatile bool Offline;
-        internal volatile string? DeniedChat;
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            if (Offline) throw new HttpRequestException("Sequence test transport is offline");
-            if (DeniedChat is { } chat && request.RequestUri!.AbsolutePath.Contains("/chats/" + chat + "/", StringComparison.Ordinal))
-                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
-            return base.SendAsync(request, ct);
-        }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            base.SendAsync(request, ct);
     }
 }

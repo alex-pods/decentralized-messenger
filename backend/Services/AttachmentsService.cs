@@ -43,8 +43,6 @@ public sealed class AttachmentsService(
         antispam.RequireUnblocked(userId);
         if (message.ContentState == MessageContentState.Deleted)
             throw AppException.Conflict("message_deleted", "message has been deleted");
-        if (message.ContentState == MessageContentState.NotStored)
-            throw AppException.Conflict("content_not_stored", "message content is not stored");
 
         foreach (var file in formFiles)
             if (file.Length > MaxFileBytes)

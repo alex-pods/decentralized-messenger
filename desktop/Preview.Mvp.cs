@@ -109,23 +109,15 @@ public static partial class Preview
         });
         await Dispatcher.UIThread.InvokeAsync(() => vm.SelectedMessage = vm.Messages.First(m => !m.IsDeleted));
         await OnUiAsync(() => vm.TogglePinCommand.ExecuteAsync(null));
-        await Dispatcher.UIThread.InvokeAsync(() =>
-        {
-            vm.ToggleLocalPinCommand.Execute(null);
-            Expect(vm.PinList.Count(p => p.MessageId == vm.SelectedMessage!.Id) == 2, "Shared and local pin scopes were collapsed");
-            vm.ToggleLocalPinCommand.Execute(null);
-            Expect(vm.PinList.Any(p => !p.Local && p.MessageId == vm.SelectedMessage!.Id), "Removing local pin removed shared pin");
-            vm.SelectedMessage = vm.Messages.Last(m => !m.IsDeleted);
-            vm.ToggleLocalPinCommand.Execute(null);
-        });
+        await Dispatcher.UIThread.InvokeAsync(() => vm.SelectedMessage = vm.Messages.Last(m => !m.IsDeleted));
         var serverPins = await vm.ThemeApi.GetPins(vm.SelectedChat!.Id);
-        Expect(serverPins.Count == 1, "Local pin was sent to the server");
+        Expect(serverPins.Count == 1, "Pin was not saved on the server");
         await Dispatcher.UIThread.InvokeAsync(() => vm.ShowPinListCommand.Execute(null));
         Button? pinActions = null;
         await Until(() =>
         {
             pinActions = shell.GetVisualDescendants().OfType<Button>().FirstOrDefault(button =>
-                button.IsEffectivelyVisible && button.DataContext is PinListItem { Local: false } &&
+                button.IsEffectivelyVisible && button.DataContext is PinListItem &&
                 AutomationProperties.GetName(button) == "Действия закрепа");
             return pinActions != null;
         }, "Shared pin action is missing");

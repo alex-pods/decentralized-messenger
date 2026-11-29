@@ -45,7 +45,6 @@ public partial class ShellViewModel : ObservableObject
     [ObservableProperty] private string? _error;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSendDraft))]
-    [NotifyPropertyChangedFor(nameof(CanToggleRelay))]
     private bool _busy;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSendDraft))]
@@ -84,9 +83,6 @@ public partial class ShellViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(WorkspaceTitle))]
     [NotifyPropertyChangedFor(nameof(CanManagePins))]
     [NotifyPropertyChangedFor(nameof(CanPin))]
-    [NotifyPropertyChangedFor(nameof(RelayArmed))]
-    [NotifyPropertyChangedFor(nameof(CanToggleRelay))]
-    [NotifyPropertyChangedFor(nameof(ComposerWatermark))]
     private ChatItem? _selectedChat;
 
     [ObservableProperty]
@@ -94,8 +90,6 @@ public partial class ShellViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanForward))]
     [NotifyPropertyChangedFor(nameof(CanDeleteEveryone))]
     [NotifyPropertyChangedFor(nameof(CanPin))]
-    [NotifyPropertyChangedFor(nameof(CanPinLocally))]
-    [NotifyPropertyChangedFor(nameof(LocalPinActionLabel))]
     [NotifyPropertyChangedFor(nameof(SelectedIsPinned))]
     [NotifyPropertyChangedFor(nameof(PinActionLabel))]
     [NotifyPropertyChangedFor(nameof(HasMessageActions))]
@@ -106,14 +100,12 @@ public partial class ShellViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ComposeHint))]
     [NotifyPropertyChangedFor(nameof(ComposeDetail))]
     [NotifyPropertyChangedFor(nameof(HasComposeHint))]
-    [NotifyPropertyChangedFor(nameof(CanToggleRelay))]
     private MessageItem? _replyTo;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ComposeHint))]
     [NotifyPropertyChangedFor(nameof(ComposeDetail))]
     [NotifyPropertyChangedFor(nameof(HasComposeHint))]
-    [NotifyPropertyChangedFor(nameof(CanToggleRelay))]
     private MessageItem? _editing;
 
     [ObservableProperty]
@@ -156,12 +148,12 @@ public partial class ShellViewModel : ObservableObject
         _ => ""
     };
     public bool HasMessageActions => SelectedMessage != null;
-    public bool CanEdit => SelectedMessage is { Mine: true, IsDeleted: false, IsNotStored: false, IsForwarded: false };
-    public bool CanForward => SelectedMessage is { IsDeleted: false, IsNotStored: false };
+    public bool CanEdit => SelectedMessage is { Mine: true, IsDeleted: false, IsForwarded: false };
+    public bool CanForward => SelectedMessage is { IsDeleted: false };
     public bool CanDeleteEveryone =>
-        SelectedMessage is { IsDeleted: false, IsRelayed: false } && (SelectedMessage.Mine || _myRole is "owner" or "admin");
+        SelectedMessage is { IsDeleted: false } && (SelectedMessage.Mine || _myRole is "owner" or "admin");
     public bool CanManagePins => HasChat && (!IsGroup || _myRole is "owner" or "admin");
-    public bool CanPin => CanManagePins && SelectedMessage is { IsDeleted: false, IsNotStored: false };
+    public bool CanPin => CanManagePins && SelectedMessage is { IsDeleted: false };
     public bool SelectedIsPinned => SelectedMessage != null && _pins.Any(p => p.MessageId == SelectedMessage.Id);
     public string PinActionLabel => SelectedIsPinned ? "Открепить у всех" : "Закрепить для всех";
     public string UserTag => "@" + _me.Tag;
@@ -185,11 +177,9 @@ public partial class ShellViewModel : ObservableObject
         _nav = nav;
         _api = api;
         _api.AntispamChanged += OnAntispamChanged;
-        _api.RelayCapabilityChanged += OnRelayCapabilityChanged;
         AntispamRequired = _api.AntispamBlocked;
         _ = _api.DiscoverAntispam();
         _me = me;
-        _history = OpenLocalHistory(legacyServerAddress);
         _names[me.Id] = me.DisplayName;
         Header = $"{me.DisplayName}  @{me.Tag}";
         DisplayName = me.DisplayName;
@@ -234,10 +224,6 @@ public partial class ShellViewModel : ObservableObject
         ClearImagePreviews();
         _live.Dispose();
         _api.AntispamChanged -= OnAntispamChanged;
-        _api.RelayCapabilityChanged -= OnRelayCapabilityChanged;
-        _liveMessages.Clear();
-        _relayDrafts.Clear();
-        _relayAttempts.Clear();
         _api.Dispose();
         DisposeItems(Chats);
         DisposeItems(SearchResults, GroupDraft);

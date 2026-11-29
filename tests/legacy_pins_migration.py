@@ -46,7 +46,6 @@ def run(source, work):
         assert db.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == total
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
         assert not db.execute("SELECT 1 FROM sqlite_master WHERE name IN ('id_users','id_chats','id_messages')").fetchall()
-        assert db.execute("SELECT 1 FROM schema_migrations WHERE id='010_relay_receipts.sql'").fetchone()
         for i in (1, 2):
             directory = output / "pins" / f"device-{i}"
             files = list(directory.glob("*.json"))

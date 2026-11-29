@@ -131,7 +131,7 @@ CREATE TABLE messages(
     reply_to_id   TEXT REFERENCES messages(id) ON DELETE SET NULL,
     client_ref    TEXT,
     content_state TEXT    NOT NULL DEFAULT 'stored', client_ref_payload TEXT, sequence INTEGER CHECK (sequence > 0),
-    CONSTRAINT state_values CHECK (content_state IN ('stored', 'deleted', 'not_stored')),
+    CONSTRAINT state_values CHECK (content_state IN ('stored', 'deleted')),
     CONSTRAINT text_matches_state CHECK (
         (content_state = 'stored' AND text IS NOT NULL AND length(text) BETWEEN 1 AND 22000)
         OR

@@ -45,20 +45,7 @@ public partial class ShellViewModel
     {
         var path = $"chats/{chatId}/activity";
         if (beforeId is { } id) path += $"?before_id={id}";
-        var version = HistoryVersion(chatId);
-        try
-        {
-            var items = await _api.Send<GroupActivityItem[]>(HttpMethod.Get, path, null, default) ?? [];
-            if (version == HistoryVersion(chatId))
-                CacheHistory(store => store.SaveActivity(chatId, items));
-            return items;
-        }
-        catch (Exception ex) when (CanUseLocalHistory(ex))
-        {
-            var cached = await ReadLocalHistory(store => store.ReadActivity(chatId, ActivityPageSize, beforeId));
-            if (cached == null) throw;
-            return cached;
-        }
+        return await _api.Send<GroupActivityItem[]>(HttpMethod.Get, path, null, default) ?? [];
     }
 
     void AddActivity(IEnumerable<GroupActivityItem> items)

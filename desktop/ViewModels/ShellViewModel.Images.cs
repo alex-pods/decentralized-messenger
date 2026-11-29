@@ -63,7 +63,7 @@ public partial class ShellViewModel
         if (e.ChatId != SelectedChat?.Id || e.Attachment is not { IsImage: true } attachment ||
             e.MessageId != attachment.MessageId) return;
         var message = Messages.FirstOrDefault(m => m.Id == attachment.MessageId);
-        if (message == null || message.IsDeleted || message.IsNotStored || message.Images.Any(a => a.Id == attachment.Id)) return;
+        if (message == null || message.IsDeleted || message.Images.Any(a => a.Id == attachment.Id)) return;
         message.Images = [.. message.Images, attachment];
         if (_imageMessageId == message.Id && _imageLoad != null)
         {

@@ -170,7 +170,7 @@ public sealed class MessagesRepository(DbConnectionFactory db) : IMessagesReposi
                 (await LoadRow(connection, id!, cancellationToken))!,
                 true);
         }
-        catch (SqliteException exception) when (IsUniqueViolation(exception) || RelayReceiptsRepository.IsIdConflict(exception))
+        catch (SqliteException exception) when (IsUniqueViolation(exception))
         {
             var existing = message.ClientRef == null ? null : await FindDuplicateAsync(
                 connection,
@@ -195,33 +195,25 @@ public sealed class MessagesRepository(DbConnectionFactory db) : IMessagesReposi
         using var connection = db.Open();
         using var transaction = connection.BeginTransaction();
 
-        string? newId;
-        try
-        {
-            newId = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
-            """
-            INSERT INTO messages(id, chat_id, sender_id, text, sent_at)
-            SELECT @id, @targetChatId, @senderId, src.text, strftime('%Y-%m-%d %H:%M:%f', 'now')
-            FROM messages src
-            WHERE src.id = @sourceMessageId
-              AND src.content_state = 'stored'
-              AND EXISTS (
-                  SELECT 1 FROM users_chats uc
-                  WHERE uc.chat_id = src.chat_id AND uc.user_id = @senderId)
-              AND NOT EXISTS (
-                  SELECT 1 FROM message_hidden h
-                  WHERE h.message_id = src.id AND h.user_id = @senderId)
-            ON CONFLICT(id) DO NOTHING
-            RETURNING id
-            """,
-            new { id, targetChatId, senderId, sourceMessageId },
-            transaction,
-            cancellationToken: cancellationToken));
-        }
-        catch (SqliteException exception) when (RelayReceiptsRepository.IsIdConflict(exception))
-        {
-            throw AppException.Conflict("message_id_conflict", "Message ID already used");
-        }
+        string? newId = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
+        """
+        INSERT INTO messages(id, chat_id, sender_id, text, sent_at)
+        SELECT @id, @targetChatId, @senderId, src.text, strftime('%Y-%m-%d %H:%M:%f', 'now')
+        FROM messages src
+        WHERE src.id = @sourceMessageId
+          AND src.content_state = 'stored'
+          AND EXISTS (
+              SELECT 1 FROM users_chats uc
+              WHERE uc.chat_id = src.chat_id AND uc.user_id = @senderId)
+          AND NOT EXISTS (
+              SELECT 1 FROM message_hidden h
+              WHERE h.message_id = src.id AND h.user_id = @senderId)
+        ON CONFLICT(id) DO NOTHING
+        RETURNING id
+        """,
+        new { id, targetChatId, senderId, sourceMessageId },
+        transaction,
+        cancellationToken: cancellationToken));
 
         if (newId is null)
         {
@@ -555,7 +547,6 @@ public sealed class MessagesRepository(DbConnectionFactory db) : IMessagesReposi
     private static MessageContentState ParseState(string value) => value switch
     {
         "stored" => MessageContentState.Stored,
-        "not_stored" => MessageContentState.NotStored,
         "deleted" => MessageContentState.Deleted,
         _ => throw new InvalidOperationException($"Unknown message content state '{value}'")
     };

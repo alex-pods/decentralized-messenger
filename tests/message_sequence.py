@@ -80,9 +80,6 @@ def check_migration(repo, source, destination):
         assert dict(db.execute("SELECT name, seq FROM sqlite_sequence WHERE name IN ('sessions', 'attachments')")) == counters
         assert not db.execute("SELECT name FROM sqlite_master WHERE name LIKE 'old_%'").fetchall()
         assert not db.execute("SELECT 1 FROM messages WHERE substr(id,1,49) <> chat_id || '.' OR sequence IS NULL").fetchall()
-        relay = (migrations / '010_relay_receipts.sql').read_text(encoding='utf-8')
-        db.executescript('BEGIN IMMEDIATE;\n' + relay + '\nCOMMIT;')
-        assert not db.execute('SELECT 1 FROM relay_receipts').fetchall()
         assert not db.execute('PRAGMA foreign_key_check').fetchall()
         assert db.execute('SELECT COUNT(*) FROM messages').fetchone()[0] == len(maps['m'])
         print(f"PASS database copy: {len(maps['u'])} users, {len(maps['c'])} chats, {len(maps['m'])} messages, all rows, references and ciphertext verified", flush=True)

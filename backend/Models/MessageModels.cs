@@ -5,7 +5,6 @@ namespace Messenger.Api.Repositories.Models;
 public enum MessageContentState
 {
     Stored,
-    NotStored,
     Deleted
 }
 

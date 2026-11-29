@@ -68,19 +68,6 @@ public sealed class WsEventPublisher(
             ct);
     }
 
-    internal async Task<int> RelayToChatAsync(string chatId, string senderId, MessageResponse message, CancellationToken ct)
-    {
-        var payload = JsonSerializer.SerializeToUtf8Bytes(new WsEventResponse("message_relayed", ChatId: chatId, Message: message));
-        var delivered = 0;
-        foreach (var member in await chats.GetMembersAsync(chatId, ct))
-        {
-            if (member.UserId != senderId)
-                delivered += await SendAsync(member.UserId, payload, ct, followChatId: chatId,
-                    memberOfChatId: chatId, requireRelaySupport: true);
-        }
-        return delivered;
-    }
-
     public Task PublishToChatSafelyAsync(
         string chatId,
         string actorId,
@@ -146,15 +133,13 @@ public sealed class WsEventPublisher(
         byte[] payload,
         CancellationToken ct,
         string? followChatId = null,
-        string? memberOfChatId = null,
-        bool requireRelaySupport = false)
+        string? memberOfChatId = null)
     {
         var delivered = 0;
 
         foreach (var connection in registry.GetByUser(userId))
         {
             ct.ThrowIfCancellationRequested();
-            if (requireRelaySupport && !connection.SupportsRelay) continue;
 
             if (followChatId is string followed &&
                 !connection.IsFollowing(followed))

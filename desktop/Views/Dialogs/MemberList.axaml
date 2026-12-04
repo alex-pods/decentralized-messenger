@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:MessengerDesktop" x:Class="MessengerDesktop.Views.Dialogs.MemberList" x:Name="Root">
-  <ListBox x:Name="GroupMembers" Classes="plain memberRows" ItemsSource="{Binding Members}"
+  <Grid>
+  <ListBox x:Name="GroupMembers" Classes="plain memberRows"
            ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.AllowAutoHide="False"
            AutomationProperties.Name="Участники группы">
     <ListBox.ItemTemplate>
@@ -27,4 +28,7 @@
       </DataTemplate>
     </ListBox.ItemTemplate>
   </ListBox>
+  <TextBlock x:Name="NoMembersFound" Text="Участники не найдены" Classes="caption"
+             HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,16" IsVisible="False"/>
+  </Grid>
 </UserControl>

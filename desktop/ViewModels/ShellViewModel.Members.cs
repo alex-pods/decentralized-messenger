@@ -1,19 +1,81 @@
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace MessengerDesktop;
 
 public partial class ShellViewModel
 {
     int _membersRequest;
+    [ObservableProperty] bool _membersLoading;
+    [ObservableProperty] string? _membersLoadError;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(InviteMemberCommand))]
+    UserCardDto? _inviteCandidate;
+
     public bool CanInviteMembers => IsGroup && _myRole is "owner" or "admin";
+    public bool HasLoadedMembers => Members.Count > 0;
+
+    internal void ShowInvite()
+    {
+        if (!CanInviteMembers) return;
+        ResetSearch();
+        NavigateWorkspace(WorkspacePage.Invite);
+    }
+
+    bool CanConfirmInvite() => InviteCandidate != null && CanInviteMembers;
+
+    [RelayCommand]
+    void ClearInviteCandidate()
+    {
+        if (!InviteMemberCommand.IsRunning) InviteCandidate = null;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanConfirmInvite))]
+    async Task InviteMember()
+    {
+        if (Workspace is not { Page: WorkspacePage.Invite } route ||
+            SelectedChat is not { } chat || InviteCandidate is not { } candidate || !CanInviteMembers) return;
+        Error = null;
+        try
+        {
+            await _api.AddMember(chat.Id, candidate.Id);
+            if (ReferenceEquals(Workspace, route) && SelectedChat?.Id == chat.Id) BackWorkspace();
+            if (SelectedChat?.Id == chat.Id && HasWorkspacePage(WorkspacePage.Members))
+                await LoadMembersPanel();
+        }
+        catch (Exception ex) { if (ReferenceEquals(Workspace, route)) Error = Friendly(ex); }
+    }
+
     [RelayCommand]
     async Task ShowMembers()
     {
         if (SelectedChat == null) return;
         ResetSearch();
         NavigateWorkspace(WorkspacePage.Members);
-        try { await LoadMembersPanel(); }
-        catch (Exception ex) { Error = Friendly(ex); }
+        await LoadMembersPanel();
+    }
+
+    [RelayCommand]
+    Task RetryMembers() => Workspace?.Page == WorkspacePage.Members && !MembersLoading
+        ? LoadMembersPanel() : Task.CompletedTask;
+
+    void ClearMembersPanel()
+    {
+        ++_membersRequest;
+        MembersLoading = false;
+        MembersLoadError = null;
+        DisposeItems(Members);
+        OnPropertyChanged(nameof(HasLoadedMembers));
+        SetChatRole("");
+    }
+
+    void SetChatRole(string role)
+    {
+        _myRole = role;
+        OnPropertyChanged(nameof(CanDeleteEveryone));
+        OnPropertyChanged(nameof(CanInviteMembers));
+        InviteMemberCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanManagePins));
+        OnPropertyChanged(nameof(CanPin));
     }
 
     async Task LoadMembersPanel()
@@ -21,7 +83,20 @@ public partial class ShellViewModel
         var chat = SelectedChat;
         if (chat == null) return;
         var request = ++_membersRequest;
-        var members = await _api.GetMembers(chat.Id);
+        MembersLoading = true;
+        MembersLoadError = null;
+        List<MemberDto> members;
+        try { members = await _api.GetMembers(chat.Id); }
+        catch (Exception)
+        {
+            if (request == _membersRequest && SelectedChat?.Id == chat.Id)
+                MembersLoadError = "Не удалось загрузить участников.";
+            return;
+        }
+        finally
+        {
+            if (request == _membersRequest) MembersLoading = false;
+        }
         if (request != _membersRequest || SelectedChat?.Id != chat.Id) return;
         var myRole = members.FirstOrDefault(m => m.Id == _me.Id)?.Role ?? "";
         var owner = myRole == "owner";
@@ -29,7 +104,7 @@ public partial class ShellViewModel
         await Ui(() =>
         {
             if (request != _membersRequest || SelectedChat?.Id != chat.Id) return;
-            _myRole = myRole;
+            SetChatRole(myRole);
             DisposeItems(Members);
             foreach (var m in members)
             {
@@ -60,10 +135,7 @@ public partial class ShellViewModel
                     if (row != null) row.Avatar = CreateAvatar(image);
                 });
             }
-            OnPropertyChanged(nameof(CanDeleteEveryone));
-            OnPropertyChanged(nameof(CanInviteMembers));
-            OnPropertyChanged(nameof(CanManagePins));
-            OnPropertyChanged(nameof(CanPin));
+            OnPropertyChanged(nameof(HasLoadedMembers));
             RefreshPinList();
         });
     }

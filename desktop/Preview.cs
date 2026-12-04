@@ -17,6 +17,10 @@ public static partial class Preview
     public static string OutDir { get; set; } = ".";
     public static bool MvpOnly { get; set; }
     public static bool ManualOnly { get; set; }
+    public static bool ImagesOnly { get; set; }
+    public static bool SequencesOnly { get; set; }
+    public static bool StatesOnly { get; set; }
+    public static bool SecretChatsOnly { get; set; }
 
     static void Resize(Window window, double width)
     {
@@ -27,9 +31,21 @@ public static partial class Preview
     public static async Task Run(Window window, Navigator nav)
     {
         Resize(window, 1180);
+        if (SecretChatsOnly) { await AuditSecretChats(window); return; }
         if (AntispamOnly) { await AuditAntispam(window, nav); return; }
         if (SharingOnly) { await AuditSharing(window); return; }
+        if (SequencesOnly) { await AuditSequences(window, nav); return; }
         var (api, me) = await Seed(Server!);
+        if (ImagesOnly) { await AuditImages(window, nav, api, me); return; }
+        if (StatesOnly)
+        {
+            var shell = new ShellViewModel(nav, api, me);
+            nav.Go(shell);
+            await Until(() => shell.Chats.Count > 0, "No chats for the state audit");
+            await AuditFinalScreens(window, nav, shell);
+            window.Close();
+            return;
+        }
         if (ManualOnly)
         {
             window.Title = "Мессенджер — локальный аудит";
@@ -64,7 +80,7 @@ public static partial class Preview
         });
         await Task.Delay(100);
         await Shot(window, "login-error");
-        await AuditLogin(window);
+        await AuditLogin(window, nav);
 
         var vm = await Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -117,6 +133,7 @@ public static partial class Preview
         await AuditMvp(window, vm);
         await ReviewGallery(window, vm);
         await AuditInteractions(window, vm, api);
+        await AuditFinalScreens(window, nav, vm);
         Dispatcher.UIThread.Post(() => window.Close());
     }
 
@@ -132,10 +149,10 @@ public static partial class Preview
         var start = new DateTimeOffset(DateTime.Today.AddHours(12));
         var grouped = new[]
         {
-            new MessageItem { SenderId = 1, SentAt = start },
-            new MessageItem { SenderId = 1, SentAt = start.AddMinutes(1) },
-            new MessageItem { SenderId = 2, SentAt = start.AddMinutes(2) },
-            new MessageItem { SenderId = 2, SentAt = start.AddDays(1) }
+            new MessageItem { SenderId = "u1", SentAt = start },
+            new MessageItem { SenderId = "u1", SentAt = start.AddMinutes(1) },
+            new MessageItem { SenderId = "u2", SentAt = start.AddMinutes(2) },
+            new MessageItem { SenderId = "u2", SentAt = start.AddDays(1) }
         };
         ShellViewModel.GroupTimeline(grouped);
         if (!grouped[0].StartsDay || grouped[1].StartsRun || !grouped[2].StartsRun || !grouped[3].StartsDay)
@@ -154,8 +171,8 @@ public static partial class Preview
                     throw new Exception("Message timestamp overlaps the text");
             }
         });
-        var multiline = new MessageDto { SenderId = 1, Text = "Первая строка\nВторая строка" };
-        var chatPreview = MessageMapper.MapChat(new ChatDto { Type = "group", LastMessage = multiline }, 2, _ => "Александр");
+        var multiline = new MessageDto { SenderId = "u1", Text = "Первая строка\nВторая строка" };
+        var chatPreview = MessageMapper.MapChat(new ChatDto { Type = "group", LastMessage = multiline }, "u2", _ => "Александр");
         if (!MessageMapper.Body(multiline).Contains('\n') || chatPreview.Preview.Contains('\n'))
             throw new Exception("Message body and sidebar newline handling are inconsistent");
         var originalChat = vm.SelectedChat!;
@@ -227,13 +244,14 @@ public static partial class Preview
             await Shot(appearance, "appearance-" + suffix);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                appearance.GetVisualDescendants().OfType<Expander>().Single().IsExpanded = true;
+                appearance.GetVisualDescendants().OfType<Expander>().Single(e => Equals(e.Header, "Своя палитра")).IsExpanded = true;
             });
             await Task.Delay(120);
             await Shot(appearance, "appearance-custom-" + suffix);
-            await Dispatcher.UIThread.InvokeAsync(() => appearance.GetVisualDescendants().OfType<ScrollViewer>().First().ScrollToEnd());
+            await SelectAppearanceSection(appearance, 2);
             await Task.Delay(150);
             await Shot(appearance, "appearance-sharing-" + suffix);
+            await SelectAppearanceSection(appearance, 0);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 var preset = appearance.GetVisualDescendants().OfType<Button>().First(b => Equals(b.Tag, "Бумага"));
@@ -310,8 +328,8 @@ public static partial class Preview
         {
             vm.ShowGroupCommand.Execute(null);
             vm.GroupTitle = "Поездка на выходные";
-            vm.GroupDraft.Add(new UserCardDto { Id = -101, DisplayName = "Очень длинное имя участника группы для проверки переноса", Tag = "preview" });
-            vm.SearchResults.Add(new UserCardDto { Id = -102, DisplayName = "Мария Александрова", Tag = "maria" });
+            vm.GroupDraft.Add(new UserCardDto { Id = "preview-user-101", DisplayName = "Очень длинное имя участника группы для проверки переноса", Tag = "preview" });
+            vm.SearchResults.Add(new UserCardDto { Id = "preview-user-102", DisplayName = "Мария Александрова", Tag = "maria" });
         });
         await Task.Delay(150);
         await Shot(window, "group-filled");
@@ -322,7 +340,7 @@ public static partial class Preview
         {
             window.Height = 560;
             for (var i = 0; i < 12; i++)
-                vm.GroupDraft.Add(new UserCardDto { Id = -200 - i, DisplayName = "Александра Константинопольская", Tag = $"alex_{i:00}" });
+                vm.GroupDraft.Add(new UserCardDto { Id = $"preview-user-{i}", DisplayName = "Александра Константинопольская", Tag = $"alex_{i:00}" });
         });
         await Until(() =>
         {

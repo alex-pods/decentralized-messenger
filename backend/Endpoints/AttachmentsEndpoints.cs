@@ -8,8 +8,8 @@ public static class AttachmentsEndpoints
 {
     public static void MapAttachmentsEndpoints(this WebApplication app)
     {
-        app.MapPost("/messages/{message_id:long}/attachments",
-            async (long message_id, HttpContext context, IAttachmentsService service) =>
+        app.MapPost("/messages/{message_id}/attachments",
+            async (string message_id, HttpContext context, IAttachmentsService service, bool? single_batch) =>
             {
                 IFormCollection form;
                 try
@@ -22,7 +22,7 @@ public static class AttachmentsEndpoints
                 }
                 var files = form.Files.Where(file => file.Name == "file").ToList();
                 var response = await service.Upload(message_id, CurrentUser.GetId(context), files,
-                    context.RequestAborted);
+                    context.RequestAborted, singleBatch: single_batch == true);
                 return Results.Json(response, statusCode: StatusCodes.Status201Created);
             })
             .WithName("UploadMessageAttachments")
@@ -35,7 +35,9 @@ public static class AttachmentsEndpoints
             {
                 var download = await service.GetDownload(attachment_id, CurrentUser.GetId(context));
                 context.Response.Headers.XContentTypeOptions = "nosniff";
-                return Results.File(download.Path, "application/octet-stream", download.FileName);
+                context.Response.Headers.CacheControl = "private, no-store";
+                return Results.File(download.Path, "application/octet-stream", download.FileName,
+                    entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue("\"" + download.ETag + "\""));
             })
             .WithName("DownloadAttachment")
             .WithSummary("Скачать вложение");

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 
 namespace MessengerDesktop.Views;
@@ -23,6 +24,28 @@ public partial class ShellView
         if (!chat.IsGroup && chat.AvatarUserId is { } userId)
             _vm.NavigateWorkspace(WorkspacePage.Contact, userId);
         else await _vm.ShowMembersCommand.ExecuteAsync(null);
+    }
+
+    void OnChatMenuClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button anchor || _vm is not { HasChat: true } vm) return;
+        var menu = CreateMenu();
+        menu.Items.Add(ActionItem(vm.IsGroup ? "Сведения о группе" : "Сведения о чате", "IcInfo", vm.ShowMembersCommand));
+        if (vm.HasPins)
+            menu.Items.Add(ActionItem("Закреплённые сообщения", "IcPinnedList", vm.ShowPinListCommand));
+        if (vm.RelayAvailable)
+        {
+            var relay = ActionItem(vm.RelayArmed ? "Вернуться к обычной отправке" : "Отправлять без хранения",
+                "IcZap", vm.ToggleRelayCommand);
+            relay.IsEnabled = vm.CanToggleRelay;
+            menu.Items.Add(relay);
+        }
+        anchor.ContextMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(anchor.ContextMenu, menu)) anchor.ContextMenu = null;
+        };
+        menu.Open(anchor);
     }
 
     void OnSenderProfileClick(object? sender, RoutedEventArgs e)
@@ -55,8 +78,8 @@ public partial class ShellView
     internal static ContextMenu CreateMenu()
     {
         var menu = new ContextMenu();
-        menu.Background = (IBrush)Application.Current!.FindResource("RaisedBrush")!;
-        menu.Foreground = (IBrush)Application.Current!.FindResource("InkBrush")!;
+        menu.Bind(ContextMenu.BackgroundProperty, new DynamicResourceExtension("RaisedBrush"));
+        menu.Bind(ContextMenu.ForegroundProperty, new DynamicResourceExtension("InkBrush"));
         return menu;
     }
 
@@ -89,19 +112,34 @@ public partial class ShellView
 
     public void OpenMessageMenu(Control anchor, MessageItem message)
     {
-        if (_vm == null) return;
-        _vm.SelectedMessage = message;
+        if (_vm is not { } vm) return;
+        ActiveMessageMenu?.Close();
+        vm.SelectedMessage = message;
         var menu = CreateMenu();
         ActiveMessageMenu = menu;
-        if (!message.IsDeleted)
+        menu.Closed += (_, _) => { if (ActiveMessageMenu == menu) ActiveMessageMenu = null; };
+        if (!message.IsDeleted && !message.IsRelayed)
         {
-            var reactions = new ReactionPicker(compact: true) { Width = 264 };
-            reactions.Picked += emoji => { _vm.ToggleReactionCommand.Execute(emoji); menu.Close(); };
-            menu.Items.Add(new MenuItem { Header = reactions });
+            var reactions = new ReactionPicker(compact: true) { Width = 176 };
+            reactions.MarkSelected(message.MyReactions.Contains);
+            reactions.Picked += emoji =>
+            {
+                if (_vm == vm && vm.SelectedMessage == message) vm.ToggleReactionCommand.Execute(emoji);
+                menu.Close();
+            };
+            var reactionEntry = new MenuItem { Header = reactions };
+            Avalonia.Automation.AutomationProperties.SetName(reactionEntry, "Реакции");
+            reactionEntry.KeyDown += (_, e) =>
+            {
+                if (e.Source != reactionEntry || e.Key is not (Key.Right or Key.Enter or Key.Space)) return;
+                reactions.Choices[0].Focus();
+                e.Handled = true;
+            };
+            menu.Items.Add(reactionEntry);
             menu.Items.Add(new Separator());
             menu.Items.Add(ActionItem("Ответить", "IcReply", _vm.ReplyCommand));
         }
-        if (!message.IsDeleted && !message.IsNotStored)
+        if (!message.IsDeleted && (!message.IsNotStored || message.IsRelayed))
         {
             var copy = new MenuItem { Header = "Копировать текст", Icon = MenuIcon("IcCopy") };
             copy.Click += async (_, _) =>
@@ -128,8 +166,8 @@ public partial class ShellView
             };
             menu.Items.Add(unpin);
         }
-        menu.Items.Add(new Separator());
-        menu.Items.Add(ActionItem("Удалить у меня", "IcTrash", _vm.DeleteForMeCommand));
+        if (menu.Items.Count != 0) menu.Items.Add(new Separator());
+        menu.Items.Add(ActionItem(message.IsRelayed ? "Убрать из переписки" : "Удалить у меня", "IcTrash", _vm.DeleteForMeCommand));
         if (_vm.CanDeleteEveryone)
         {
             var delete = new MenuItem { Header = "Удалить у всех", Icon = MenuIcon("IcTrash"), Classes = { "danger" } };

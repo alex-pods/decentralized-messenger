@@ -5,15 +5,14 @@ namespace MessengerDesktop.Views.Dialogs;
 
 public partial class ConversationDetails : UserControl
 {
-    public ConversationDetails()
+    public ConversationDetails() => InitializeComponent();
+
+    void OnFilterChanged(object? sender, TextChangedEventArgs e) =>
+        MemberDirectory?.Filter(MemberFilter.Text);
+
+    void OnInviteClick(object? sender, RoutedEventArgs e)
     {
-        InitializeComponent();
-        PropertyChanged += (_, e) =>
-        {
-            if (e.Property != IsVisibleProperty || !IsVisible) return;
-            AddMemberSection.IsExpanded = false;
-            MemberDirectory.Viewport?.ScrollToHome();
-        };
+        if (DataContext is ShellViewModel vm) vm.ShowInvite();
     }
 
     void OnPinsClick(object? sender, RoutedEventArgs e)

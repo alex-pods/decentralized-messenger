@@ -14,7 +14,7 @@
     </ScrollViewer>
   </Expander>
   <TextBox x:Name="DestinationSearch" Grid.Row="1" Classes="search" Watermark="Имя, группа или @тег" TextChanged="OnSearchChanged" Margin="0,0,0,8"
-           KeyDown="OnSearchKeyDown" AutomationProperties.Name="Поиск получателя">
+           AutomationProperties.Name="Поиск получателя">
     <TextBox.InnerLeftContent>
       <local:Glyph Data="{StaticResource IcSearch}" Width="16" Height="16" Margin="10,0,0,0" Foreground="{DynamicResource LabelBrush}"/>
     </TextBox.InnerLeftContent>
@@ -48,8 +48,12 @@
   </ListBox>
   <TextBlock x:Name="NoResults" Classes="secondary" TextWrapping="Wrap" IsVisible="False" VerticalAlignment="Center" HorizontalAlignment="Center"/>
   </Grid>
-  <Button x:Name="SendForward" Grid.Row="3" Classes="primary forwardAction" HorizontalAlignment="Stretch" Padding="18,8" Margin="0,9,0,0"
-          Content="Переслать" Command="{Binding ForwardToCommand}" CommandParameter="{Binding SelectedItem, ElementName=Destinations}"
-          IsEnabled="False"/>
+  <StackPanel Grid.Row="3" Margin="0,9,0,0" Spacing="6">
+    <TextBlock x:Name="ForwardRecipient" Classes="caption" IsVisible="False"
+               TextTrimming="CharacterEllipsis" MaxLines="1"/>
+    <Button x:Name="SendForward" Classes="primary forwardAction" HorizontalAlignment="Stretch" Padding="18,8"
+            Content="Переслать" Command="{Binding ForwardToCommand}" CommandParameter="{Binding SelectedItem, ElementName=Destinations}"
+            IsEnabled="False"/>
+  </StackPanel>
   </Grid>
 </UserControl>

@@ -79,6 +79,11 @@ public partial class ProfileEditor : UserControl
     void OnAppearanceClick(object? sender, RoutedEventArgs e) =>
         _profileVm?.NavigateWorkspace(WorkspacePage.Appearance);
 
+    void OnSwitchAccountClick(object? sender, RoutedEventArgs e)
+    {
+        _profileVm?.NavigateWorkspace(WorkspacePage.Accounts);
+    }
+
     async void OnLogoutClick(object? sender, RoutedEventArgs e)
     {
         if (_profileVm is { } vm && await ConfirmAction.Show(this, "Выйти из аккаунта?", "Для возвращения понадобятся логин и пароль от этого сервера.", "Выйти"))

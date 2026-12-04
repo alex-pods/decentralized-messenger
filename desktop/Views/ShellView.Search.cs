@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -10,22 +9,40 @@ namespace MessengerDesktop.Views;
 public partial class ShellView
 {
     string _sidebarQuery = "";
+    int _sidebarGeneration;
     CancellationTokenSource? _sidebarSearchCancellation;
     IReadOnlyList<UserCardDto> _directoryMatches = [];
     bool _searchingDirectory;
-    bool _submitOnDirectoryResult;
     bool _openingDirectoryChat;
     string? _directoryError;
+    bool _directoryLookupFailed;
+    WorkspaceRoute? _sidebarSearchWorkspace;
+    Control? _sidebarSearchOrigin;
 
     void CancelSidebarSearch()
     {
+        ++_sidebarGeneration;
         _sidebarSearchCancellation?.Cancel();
         _sidebarSearchCancellation = null;
         _sidebarQuery = "";
         _directoryMatches = [];
         _searchingDirectory = false;
-        _submitOnDirectoryResult = false;
         _directoryError = null;
+        _directoryLookupFailed = false;
+    }
+
+    void DismissSidebarQuery()
+    {
+        ChatSearch.Clear();
+        if (_sidebarSearchWorkspace != null)
+        {
+            var origin = _sidebarSearchOrigin;
+            _sidebarSearchWorkspace = null;
+            _sidebarSearchOrigin = null;
+            UpdateNavigation();
+            if (origin?.IsEffectivelyVisible != true || !origin.Focus()) WorkspaceBack.Focus();
+        }
+        else ChatSearch.Focus();
     }
 
     void UpdateSidebarSearch()
@@ -47,6 +64,7 @@ public partial class ShellView
     void StartDirectoryLookup(ShellViewModel vm, string tag)
     {
         _directoryError = null;
+        _directoryLookupFailed = false;
         _searchingDirectory = true;
         var request = new CancellationTokenSource();
         _sidebarSearchCancellation = request;
@@ -55,12 +73,36 @@ public partial class ShellView
 
     void SubmitSidebarSearch()
     {
-        var result = ChatMatches.Items.FirstOrDefault() ?? PeopleMatches.Items.FirstOrDefault();
-        if (result != null) _ = OpenSidebarResult(result);
-        else if (_searchingDirectory) _submitOnDirectoryResult = true;
-        else if (_directoryError != null && _vm is { } vm && ChatSearchFilter.DirectoryTag(_sidebarQuery) is { } tag)
+        if (ChatSearchFilter.ExactTag(_sidebarQuery) is { } exactTag)
         {
-            _submitOnDirectoryResult = true;
+            var chat = ChatMatches.Items.OfType<ChatItem>()
+                .FirstOrDefault(item => ChatSearchFilter.IsTagMatch(item.Tag, exactTag));
+            if (chat != null)
+            {
+                _ = OpenSidebarResult(chat);
+                return;
+            }
+            if (!_searchingDirectory && PeopleMatches.Items.OfType<UserCardDto>()
+                .FirstOrDefault(person => ChatSearchFilter.IsTagMatch(person.Tag, exactTag)) is { } exactPerson)
+            {
+                _ = OpenSidebarResult(exactPerson);
+                return;
+            }
+        }
+        RetryDirectoryLookup();
+    }
+
+    void OnRetryDirectoryLookup(object? sender, RoutedEventArgs e)
+    {
+        RetryDirectoryLookup();
+        ChatSearch.Focus();
+    }
+
+    void RetryDirectoryLookup()
+    {
+        if (!_searchingDirectory && _directoryLookupFailed && _vm is { } vm &&
+            ChatSearchFilter.DirectoryTag(_sidebarQuery) is { } tag)
+        {
             StartDirectoryLookup(vm, tag);
             UpdateSidebarResults();
         }
@@ -77,7 +119,11 @@ public partial class ShellView
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception)
         {
-            if (_sidebarSearchCancellation == request) _directoryError = "Не удалось найти пользователей. Попробуйте ещё раз.";
+            if (_sidebarSearchCancellation == request)
+            {
+                _directoryLookupFailed = true;
+                _directoryError = "Не удалось найти пользователей.";
+            }
         }
         finally
         {
@@ -86,9 +132,6 @@ public partial class ShellView
                 _sidebarSearchCancellation = null;
                 _searchingDirectory = false;
                 UpdateSidebarResults();
-                if (_submitOnDirectoryResult && _directoryError == null && ChatSearch.IsFocused)
-                    _ = OpenSidebarResult(PeopleMatches.Items.FirstOrDefault());
-                _submitOnDirectoryResult = false;
             }
             request.Dispose();
         }
@@ -99,7 +142,11 @@ public partial class ShellView
         var showResults = _vm != null && _sidebarQuery.Length > 0;
         SidebarResults.IsVisible = showResults;
         ChatList.IsVisible = !showResults;
-        ChatEmpty.IsVisible = !showResults && _vm?.Chats.Count == 0;
+        ChatListNotice.IsVisible = !showResults && _vm?.Chats.Count == 0;
+        ChatEmpty.Text = _vm?.ChatListLoading == true ? "Загрузка чатов…"
+            : _vm?.ChatListError ?? "Чатов пока нет";
+        RetryChatList.IsVisible = _vm is { ChatListError: not null, ChatListLoading: false };
+        EmptyConversation.IsVisible = _vm is { HasChat: false, Chats.Count: > 0 };
         ClearChatSearch.IsVisible = !string.IsNullOrEmpty(ChatSearch.Text);
         var chats = showResults ? ChatSearchFilter.Match(_vm!.Chats, _sidebarQuery) : [];
         var existingPeople = showResults && _directoryMatches.Count > 0
@@ -113,40 +160,27 @@ public partial class ShellView
         PeopleMatchesHeading.IsVisible = people.Length > 0;
         SearchStatus.Text = _directoryError ?? (_searchingDirectory ? "Поиск пользователей…" : null);
         if (SearchStatus.Text == null && chats.Length == 0 && people.Length == 0)
-            SearchStatus.Text = ChatSearchFilter.DirectoryTag(_sidebarQuery) == null
-                ? "Чаты не найдены. Для поиска человека введите от трёх символов его @тега."
-                : "Чаты и пользователи не найдены.";
+            SearchStatus.Text = _vm?.ChatListError is not null ? "Список чатов недоступен."
+                : ChatSearchFilter.DirectoryTag(_sidebarQuery) == null
+                    ? "Чаты не найдены. Для поиска человека введите @тег."
+                    : "Ничего не найдено";
         SearchStatus.IsVisible = showResults && SearchStatus.Text != null;
+        RetrySearch.IsVisible = showResults && _directoryLookupFailed;
     }
 
-    bool HasSearchPreedit() => ChatSearch.GetVisualDescendants().OfType<TextPresenter>()
-        .Any(presenter => !string.IsNullOrEmpty(presenter.PreeditText));
-
     IEnumerable<Button> SearchResultButtons() => SidebarResults.GetVisualDescendants().OfType<Button>()
-        .Where(button => button.Classes.Contains("sidebarResult") && button.IsEffectivelyVisible);
+        .Where(button => button.Classes.Contains("sidebarResult") && button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
 
     void OnSearchResultKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape)
         {
-            ChatSearch.Clear();
-            ChatSearch.Focus();
+            DismissSidebarQuery();
+            e.Handled = true;
         }
-        else if (e.Key is Key.Up or Key.Down)
-        {
-            var buttons = SearchResultButtons().ToList();
-            var index = buttons.FindIndex(button => button.IsFocused);
-            if (index < 0) return;
-            var next = index + (e.Key == Key.Up ? -1 : 1);
-            if (next < 0) ChatSearch.Focus();
-            else if (next < buttons.Count)
-            {
-                buttons[next].Focus();
-                buttons[next].BringIntoView();
-            }
-        }
-        else return;
-        e.Handled = true;
+        else if (e.KeyModifiers == KeyModifiers.None)
+            e.Handled = SearchResultKeys.Navigate(e.Key, ChatSearch, SearchResultButtons(),
+                button => _ = OpenSidebarResult(button.DataContext));
     }
 
     async void OnSearchResultClick(object? sender, RoutedEventArgs e) =>
@@ -156,24 +190,28 @@ public partial class ShellView
     {
         if (result is ChatItem chat)
         {
+            if (_vm?.Chats.FirstOrDefault(current => current.Id == chat.Id) is not { } currentChat) return;
             ChatSearch.Clear();
-            OpenFromSearch(chat);
+            OpenFromSearch(currentChat);
             ComposerInput.Focus();
             return;
         }
-        if (result is not UserCardDto user || _vm is not { } vm || _openingDirectoryChat) return;
+        if (result is not UserCardDto user || _vm is not { } vm || _openingDirectoryChat ||
+            !PeopleMatches.Items.Contains(user)) return;
         _openingDirectoryChat = true;
-        var query = _sidebarQuery;
+        var generation = _sidebarGeneration;
+        var workspace = vm.Workspace;
         var selectedId = vm.SelectedChat?.Id;
         try
         {
             var direct = await vm.FindOrCreateDirect(user.Id);
-            if (_vm == vm && _sidebarQuery == query && vm.SelectedChat?.Id == selectedId)
+            if (_vm == vm && generation == _sidebarGeneration && vm.SelectedChat?.Id == selectedId &&
+                ReferenceEquals(vm.Workspace, workspace) && !vm.OverlayOpen)
                 await OpenSidebarResult(direct);
         }
         catch (Exception)
         {
-            if (_vm == vm && _sidebarQuery == query)
+            if (_vm == vm && generation == _sidebarGeneration)
             {
                 _directoryError = "Не удалось открыть чат. Попробуйте ещё раз.";
                 UpdateSidebarResults();

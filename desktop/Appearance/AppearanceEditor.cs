@@ -1,9 +1,11 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 
 namespace MessengerDesktop.Appearance;
 
@@ -12,7 +14,7 @@ public sealed partial class AppearanceEditor : UserControl
     readonly ThemeSettings _original = ThemeSettings.Current;
     readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap };
     readonly TextBox _name = new() { Watermark = "Название темы", MaxLength = 64 };
-    readonly CheckBox _dark = new() { Content = "Тёмные кнопки и меню" };
+    readonly CheckBox _dark = new() { Content = "Тёмное оформление системных элементов" };
     readonly TextBlock _activeAccent = new() { Classes = { "caption" } };
     readonly ColorPicker[] _colors = new ColorPicker[4];
     readonly List<Button> _cards = new();
@@ -22,39 +24,46 @@ public sealed partial class AppearanceEditor : UserControl
     bool _closed;
 
     internal event Action? CloseRequested;
-    Avalonia.Platform.Storage.IStorageProvider StorageProvider => TopLevel.GetTopLevel(this)!.StorageProvider;
+    IStorageProvider StorageProvider => TopLevel.GetTopLevel(this)!.StorageProvider;
+    internal Func<FilePickerOpenOptions, Task<IReadOnlyList<IStorageFile>>>? OpenPicker { get; set; }
+    internal Func<FilePickerSaveOptions, Task<IStorageFile?>>? SavePicker { get; set; }
+
+    Task<IReadOnlyList<IStorageFile>> OpenFiles(FilePickerOpenOptions options) =>
+        OpenPicker?.Invoke(options) ?? StorageProvider.OpenFilePickerAsync(options);
+
+    Task<IStorageFile?> SaveFile(FilePickerSaveOptions options) =>
+        SavePicker?.Invoke(options) ?? StorageProvider.SaveFilePickerAsync(options);
     Avalonia.Input.Platform.IClipboard? Clipboard => TopLevel.GetTopLevel(this)?.Clipboard;
 
-    public AppearanceEditor(MessengerClient? api = null, long? owner = null, bool standalone = false)
+    public AppearanceEditor(MessengerClient? api = null, string? owner = null, bool standalone = false)
     {
         _api = api; _owner = owner;
-        var layout = new DockPanel { Margin = standalone ? new Thickness(24) : default };
-        var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Margin = new Thickness(0, 0, 0, 12) };
-        var title = new Border { Background = Brushes.Transparent, Child = new TextBlock { Text = "Оформление",
-            FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center } };
-        title.PointerPressed += (_, e) => Views.MainWindow.DragFrom(title, e);
-        if (standalone) heading.Children.Add(title);
+        var layout = new DockPanel { Margin = standalone ? new Thickness(20) : default };
+        if (standalone)
+        {
+            var title = new Border { Background = Brushes.Transparent, Child = new TextBlock { Text = "Оформление",
+                FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center } };
+            title.PointerPressed += (_, e) => Views.MainWindow.DragFrom(title, e);
+            var close = new DismissButton();
+            close.Click += (_, _) => CloseRequested?.Invoke();
+            Grid.SetColumn(close, 1);
+            var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { title, close } };
+            DockPanel.SetDock(heading, Dock.Top);
+            layout.Children.Add(heading);
+        }
+
         var preview = ConversationPreview();
         preview.Name = "ThemePreview";
         preview.IsVisible = false;
-        preview.Margin = new Thickness(0, 0, 0, 8);
-        var previewToggle = new ToggleButton { Name = "ToggleThemePreview", Content = "Предпросмотр", Padding = new Thickness(8, 4), Margin = new Thickness(4, 0, 6, 0) };
-        Avalonia.Automation.AutomationProperties.SetName(previewToggle, "Предпросмотр переписки");
+        preview.Margin = new Thickness(0, 0, 0, 6);
+        var previewIcon = new Glyph { Data = (Geometry)Application.Current!.FindResource("IcEye")!, Width = 17, Height = 17 };
+        var previewToggle = new ToggleButton { Name = "ToggleThemePreview", Content = previewIcon, Classes = { "themePreviewToggle" }, Width = 40 };
+        AutomationProperties.SetName(previewToggle, "Предпросмотр переписки");
         ToolTip.SetTip(previewToggle, "Предпросмотр переписки");
         previewToggle.IsCheckedChanged += (_, _) => preview.IsVisible = previewToggle.IsChecked == true;
-        Grid.SetColumn(previewToggle, 1);
-        heading.Children.Add(previewToggle);
-        var close = new DismissButton();
-        close.Click += (_, _) => CloseRequested?.Invoke();
-        Grid.SetColumn(close, 2);
-        if (standalone) heading.Children.Add(close);
-        DockPanel.SetDock(heading, Dock.Top);
-        layout.Children.Add(heading);
-        DockPanel.SetDock(preview, Dock.Top);
-        layout.Children.Add(preview);
 
-        var footer = new StackPanel { Spacing = 10, Margin = new Thickness(0, 12, 0, 0) };
-        var footerActions = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*") };
+        var footer = new StackPanel { Spacing = 6, Margin = new Thickness(0, 8, 0, 0) };
+        var exitActions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,8,*,8,*") };
         var cancel = new Button { Content = "Отмена", Classes = { "secondaryAction" }, HorizontalAlignment = HorizontalAlignment.Stretch };
         var save = new Button { Content = "Применить", Classes = { "themeCommit" }, HorizontalAlignment = HorizontalAlignment.Stretch };
         cancel.Click += (_, _) => CloseRequested?.Invoke();
@@ -65,14 +74,17 @@ public sealed partial class AppearanceEditor : UserControl
         {
             if (e.Property == TextBlock.TextProperty) _error.IsVisible = !string.IsNullOrWhiteSpace(_error.Text);
         };
-        footerActions.Children.Add(cancel);
-        Grid.SetColumn(save, 2);
-        footerActions.Children.Add(save);
-        footer.Children.Add(footerActions);
+        exitActions.Children.Add(previewToggle);
+        Grid.SetColumn(cancel, 2);
+        exitActions.Children.Add(cancel);
+        Grid.SetColumn(save, 4);
+        exitActions.Children.Add(save);
+        footer.Children.Add(preview);
+        footer.Children.Add(exitActions);
         DockPanel.SetDock(footer, Dock.Bottom);
         layout.Children.Add(footer);
 
-        var body = new StackPanel { Spacing = 15, HorizontalAlignment = HorizontalAlignment.Left };
+        var theme = new StackPanel { Spacing = 14 };
         var choices = new UniformGrid { Columns = 2 };
         foreach (var preset in ThemeSettings.Presets)
         {
@@ -80,8 +92,7 @@ public sealed partial class AppearanceEditor : UserControl
             _cards.Add(card);
             choices.Children.Add(card);
         }
-        body.Children.Add(choices);
-        body.Children.Add(WallpaperControls());
+        theme.Children.Add(choices);
         var accents = new WrapPanel { Orientation = Orientation.Horizontal };
         foreach (var (hex, label) in new[] { ("#33755C", "Зелёный"), ("#3867B2", "Синий"), ("#87613B", "Песочный"), ("#9B5671", "Розовый"), ("#675BA2", "Фиолетовый"), ("#56606B", "Графит") })
         {
@@ -98,12 +109,13 @@ public sealed partial class AppearanceEditor : UserControl
             _accentChips.Add(swatch);
             accents.Children.Add(swatch);
         }
-        body.Children.Add(new StackPanel { Spacing = 8, Children =
+        theme.Children.Add(new StackPanel { Spacing = 8, Children =
         {
             new TextBlock { Text = "Цвет акцента", FontWeight = FontWeight.Medium },
             accents, _activeAccent
         } });
-        var custom = new StackPanel { Spacing = 9, Margin = new Thickness(0, 12, 0, 0) };
+        var custom = new StackPanel { Spacing = 8 };
+        AutomationProperties.SetName(_name, "Название темы");
         custom.Children.Add(_name);
         _name.TextChanged += (_, _) => PreviewCustom();
         custom.Children.Add(_dark);
@@ -117,30 +129,47 @@ public sealed partial class AppearanceEditor : UserControl
             picker.ColorChanged += (_, _) => PreviewCustom();
             custom.Children.Add(picker);
         }
-        body.Children.Add(new Expander { Header = "Создать свою тему", Content = custom, Classes = { "themeDesigner" },
+        theme.Children.Add(new Expander { Header = "Своя палитра", Content = custom, Classes = { "themeDesigner" },
             HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0) });
-        body.Children.Add(SharingControls());
-        var scroll = new ScrollViewer { Content = body, ClipToBounds = true, AllowAutoHide = false,
-            Classes = { "dialogScroll" },
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var scrollGutter = (double)Application.Current!.FindResource("DialogScrollBarWidth")!;
+        var tabs = new TabControl
+        {
+            Name = "AppearanceSections",
+            Classes = { "appearanceSections" },
+            Items =
+            {
+                Section("Тема", theme, choices),
+                Section("Фон чата", WallpaperControls(), _wallpaperChoices),
+                Section("Обмен", SharingControls())
+            }
+        };
         SizeChanged += (_, e) =>
         {
-            var compactHeight = e.NewSize.Height <= 460;
-            if (standalone) layout.Margin = new Thickness(24, compactHeight ? 12 : 24);
-            heading.Margin = new Thickness(0, 0, 0, compactHeight ? 8 : 12);
-            footer.Margin = new Thickness(0, compactHeight ? 8 : 12, 0, 0);
+            var shortWindow = e.NewSize.Height <= 460;
+            if (standalone) layout.Margin = new Thickness(20, shortWindow ? 10 : 20);
+            preview.Height = shortWindow ? 42 : 62;
         };
-        scroll.SizeChanged += (_, e) =>
-        {
-            body.Width = Math.Max(0, e.NewSize.Width - scrollGutter);
-            choices.Columns = body.Width >= 452 ? 4 : 2;
-            _wallpaperChoices.Columns = choices.Columns;
-        };
-        layout.Children.Add(scroll);
+        layout.Children.Add(tabs);
         Content = layout;
         Load(_original);
         DetachedFromVisualTree += (_, _) => EndEditing();
+    }
+
+    static TabItem Section(string label, Control content, UniformGrid? tiles = null)
+    {
+        var scroll = new ScrollViewer
+        {
+            Name = "AppearanceScroll",
+            Content = content,
+            ClipToBounds = true,
+            AllowAutoHide = false,
+            Classes = { "dialogScroll" },
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        content.Margin = new Thickness(0, 9, 0, 2);
+        if (tiles != null)
+            scroll.SizeChanged += (_, e) => tiles.Columns = e.NewSize.Width >= 465 ? 4 : 2;
+        return new TabItem { Header = label, Classes = { "appearanceSection" }, Content = scroll };
     }
 
     internal void EndEditing()
@@ -153,16 +182,27 @@ public sealed partial class AppearanceEditor : UserControl
 
     Button PresetCard(ThemeSettings preset)
     {
-        var swatches = new UniformGrid { Columns = 3 };
-        foreach (var tone in new[] { preset.Surface, preset.Text, preset.Accent })
-            swatches.Children.Add(new Border { Background = Brush.Parse(tone), CornerRadius = new CornerRadius(2), Margin = new Thickness(2, 0) });
+        var sample = new Grid { ColumnDefinitions = new ColumnDefinitions("22,*"), RowDefinitions = new RowDefinitions("*,*") };
+        var sidebar = new Border { Background = Brush.Parse(preset.Surface), CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 0, 4, 0) };
+        Grid.SetRowSpan(sidebar, 2);
+        sample.Children.Add(sidebar);
+        foreach (var outgoing in new[] { false, true })
+        {
+            var bubble = new Border { Width = outgoing ? 17 : 22, Height = 6,
+                Background = Brush.Parse(outgoing ? preset.Accent : preset.Surface), CornerRadius = new CornerRadius(3),
+                HorizontalAlignment = outgoing ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(bubble, 1);
+            Grid.SetRow(bubble, outgoing ? 1 : 0);
+            sample.Children.Add(bubble);
+        }
         var thumbnail = new Border
         {
             Background = Brush.Parse(preset.Background),
             CornerRadius = new CornerRadius(5),
-            Height = 36,
-            Padding = new Thickness(6, 8),
-            Child = swatches
+            Height = 35,
+            Padding = new Thickness(6, 5),
+            Child = sample
         };
         var card = new Button
         {
@@ -170,7 +210,7 @@ public sealed partial class AppearanceEditor : UserControl
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Padding = new Thickness(5),
-            Margin = new Thickness(0, 0, 8, 8),
+            Margin = new Thickness(0, 0, 6, 6),
             Content = new StackPanel { Spacing = 4, Children = { thumbnail, new TextBlock { Text = preset.Name, HorizontalAlignment = HorizontalAlignment.Center } } }
         };
         card.Click += (_, _) => { Load(preset); ThemeSettings.Apply(preset); };
@@ -191,7 +231,8 @@ public sealed partial class AppearanceEditor : UserControl
         incoming.Margin = new Thickness(0, 0, 4, 0);
         var outgoing = Message("Да, в семь.", true);
         Grid.SetColumn(outgoing, 1);
-        var messages = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), Margin = new Thickness(6),
+        var messages = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), Margin = new Thickness(7),
+            VerticalAlignment = VerticalAlignment.Center,
             Children = { incoming, outgoing } };
         var preview = new Border { CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1), ClipToBounds = true,
             Child = new Panel { Children = { new WallpaperLayer(), messages } } };
@@ -236,6 +277,7 @@ public sealed partial class AppearanceEditor : UserControl
             var selected = Equals(card.Tag, basePreset?.Name);
             card.Classes.Set("themePreset", true);
             card.Classes.Set("active", selected);
+            AutomationProperties.SetName(card, selected ? card.Tag + ", выбрана" : (string?)card.Tag);
         }
         string? label = null;
         foreach (var chip in _accentChips)
@@ -246,7 +288,8 @@ public sealed partial class AppearanceEditor : UserControl
             Avalonia.Automation.AutomationProperties.SetName(chip, selected ? name + ", выбран" : name);
             if (selected) label = name;
         }
-        _activeAccent.Text = label is null ? $"Свой цвет · {theme.Accent}" : $"{label} · {theme.Accent}";
+        _activeAccent.Text = label is not null ? $"{label} · {theme.Accent}"
+            : $"{(theme.Accent == basePreset?.Accent ? "Цвет темы" : "Свой цвет")} · {theme.Accent}";
     }
 
     void UpdateContrastWarning()

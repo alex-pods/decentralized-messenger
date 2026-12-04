@@ -22,12 +22,14 @@ public partial class ShellView : UserControl
     public ShellView()
     {
         InitializeComponent();
+        ChatSearch.AddHandler(InputElement.KeyDownEvent, OnChatSearchKeyDown, RoutingStrategies.Tunnel);
+        SidebarResults.AddHandler(InputElement.KeyDownEvent, OnSearchResultKeyDown, RoutingStrategies.Tunnel);
         SizeChanged += (_, _) => UpdateNavigation();
         AttachedToVisualTree += (_, _) => UpdateNavigation();
         DataContextChanged += (_, _) => Hook();
         ChatList.SelectionChanged += (_, _) =>
         {
-            if (_filtering || ChatList.SelectedItem is not ChatItem chat) return;
+            if (_filtering || ChatList.SelectedItem is not ChatItem chat || chat.Id == _vm?.SelectedChat?.Id) return;
             OpenFromSearch(chat);
         };
         ChatList.AddHandler(InputElement.TappedEvent, OnChatTapped, RoutingStrategies.Bubble, handledEventsToo: true);
@@ -36,6 +38,7 @@ public partial class ShellView : UserControl
         DetachedFromVisualTree += (_, _) => CancelSidebarSearch();
         this.FindControl<ListBox>("Log")?.AddHandler(InputElement.PointerPressedEvent, OnLogPressed, RoutingStrategies.Tunnel);
         ComposerInput.AddHandler(InputElement.KeyDownEvent, OnComposerKeyDown, RoutingStrategies.Tunnel);
+        ComposerInput.AddHandler(InputElement.KeyDownEvent, OnComposerPaste, RoutingStrategies.Tunnel);
         AttachedToVisualTree += (_, _) => { AppPreferences.Changed += UpdateSendHint; UpdateSendHint(); };
         DetachedFromVisualTree += (_, _) => AppPreferences.Changed -= UpdateSendHint;
     }
@@ -45,15 +48,7 @@ public partial class ShellView : UserControl
 
     void OnComposerKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || _vm == null) return;
-        if (ComposerInput.GetVisualDescendants().OfType<TextPresenter>().Any(p => !string.IsNullOrEmpty(p.PreeditText))) return;
-        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
-        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-        var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
-        // Enter-режим: Enter и Ctrl+Enter отправляют, Shift+Enter — перенос строки.
-        // Ctrl+Enter-режим: отправляет только Ctrl/⌘+Enter, обычный Enter — перенос строки.
-        var send = AppPreferences.Current.SendMode == SendMode.Enter ? !shift && !alt : ctrl && !shift && !alt;
-        if (!send) return;
+        if (_vm == null || !ComposerKeys.IsSend(ComposerInput, e)) return;
         e.Handled = true;
         if (_vm.CanSendDraft && _vm.SendCommand.CanExecute(null)) _vm.SendCommand.Execute(null);
     }
@@ -73,11 +68,15 @@ public partial class ShellView : UserControl
 
     void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.K && e.KeyModifiers.HasFlag(KeyModifiers.Control) && _vm?.OverlayOpen == false)
+        if (e.Key == Key.K && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 &&
+            _vm is { OverlayOpen: false } vm)
         {
-            _vm.ResetWorkspace();
-            _vm.ClosePinListCommand.Execute(null);
-            _showChats = true;
+            if (vm.Workspace is { } workspace && !ReferenceEquals(_sidebarSearchWorkspace, workspace))
+            {
+                _sidebarSearchWorkspace = workspace;
+                _sidebarSearchOrigin = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+            }
+            if (vm.Workspace == null) _showChats = true;
             UpdateNavigation();
             ChatSearch.Focus();
             e.Handled = true;
@@ -94,7 +93,7 @@ public partial class ShellView : UserControl
     }
 
     bool _showChats = true;
-    long? _presentedChatId;
+    string? _presentedChatId;
     const double ChatSidebarWidth = 300;
 
     void OnShowChats(object? sender, RoutedEventArgs e)
@@ -106,6 +105,7 @@ public partial class ShellView : UserControl
     void UpdateNavigation()
     {
         bool narrow = Bounds.Width < 780;
+        ComposerInput.MaxHeight = Math.Clamp(Bounds.Height * .24, 112, 160);
         UpdateOverlayLayout();
         var sidebarWidth = narrow ? 0 : ChatSidebarWidth;
         UpdateWorkspaceFrame(narrow, sidebarWidth);
@@ -114,7 +114,7 @@ public partial class ShellView : UserControl
             : new ColumnDefinitions { new(sidebarWidth, GridUnitType.Pixel), new(1, GridUnitType.Star) };
         Grid.SetColumn(ChatSidebar, 0);
         Grid.SetColumn(ScreenBay, narrow ? 0 : 1);
-        var showList = _showChats && _visiblePage == null;
+        var showList = _visiblePage == null ? _showChats : ReferenceEquals(_visiblePage, _sidebarSearchWorkspace);
         ChatSidebar.IsVisible = !narrow || showList;
         ScreenBay.IsVisible = !narrow || !showList;
         BackToChats.IsVisible = narrow;
@@ -129,12 +129,15 @@ public partial class ShellView : UserControl
         OverlaySheet.Margin = new Thickness(inset, upperInset, inset, inset);
         OverlaySheet.Padding = new Thickness(compactSheet ? 16 : 20);
         OverlaySheet.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-        OverlaySheet.VerticalAlignment = forwarding ? Avalonia.Layout.VerticalAlignment.Top : Avalonia.Layout.VerticalAlignment.Center;
+        OverlaySheet.VerticalAlignment = _vm?.Overlay is "images" or ShellViewModel.ImageComposerOverlay ? Avalonia.Layout.VerticalAlignment.Bottom :
+            forwarding ? Avalonia.Layout.VerticalAlignment.Top : Avalonia.Layout.VerticalAlignment.Center;
         OverlaySheet.MaxWidth = _vm?.Overlay switch
         {
             "direct" => 384,
             "group" => 428,
             "forward" => 442,
+            "images" => 560,
+            ShellViewModel.ImageComposerOverlay => 560,
             _ => 420
         };
         OverlaySheet.MaxHeight = Math.Clamp(Bounds.Height - OverlaySheet.Margin.Top - OverlaySheet.Margin.Bottom, 100, 680);
@@ -152,13 +155,17 @@ public partial class ShellView : UserControl
 
     void OnChatSearchKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && !string.IsNullOrEmpty(ChatSearch.Text))
-            ChatSearch.Clear();
+        if (e.Key is Key.Down or Key.Enter)
+        {
+            if (SearchResultKeys.IsComposing(ChatSearch) || e.KeyModifiers != KeyModifiers.None) return;
+            UpdateSidebarSearch();
+        }
+        if (e.Key == Key.Escape && (_sidebarSearchWorkspace != null || !string.IsNullOrEmpty(ChatSearch.Text)))
+            DismissSidebarQuery();
         else if (!string.IsNullOrEmpty(_sidebarQuery) && e.Key is Key.Down or Key.Enter)
         {
-            if (HasSearchPreedit()) return;
             if (e.Key == Key.Enter) SubmitSidebarSearch();
-            else SearchResultButtons().FirstOrDefault()?.Focus();
+            else SearchResultKeys.Focus(SearchResultButtons().FirstOrDefault());
         }
         else if (e.Key == Key.Down && ChatList.Items.Count > 0)
         {
@@ -166,8 +173,6 @@ public partial class ShellView : UserControl
             if (ChatList.ContainerFromIndex(0) is not { } row) return;
             row.Focus();
         }
-        else if (e.Key == Key.Enter && ChatList.Items.FirstOrDefault() is ChatItem first)
-            OpenFromSearch(first);
         else return;
         e.Handled = true;
     }
@@ -210,14 +215,24 @@ public partial class ShellView : UserControl
     void OnShellPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ShellViewModel.Overlay)) UpdateOverlayLayout();
+        if (e.PropertyName is nameof(ShellViewModel.ChatListLoading) or nameof(ShellViewModel.ChatListError))
+            UpdateSidebarResults();
         if (e.PropertyName is nameof(ShellViewModel.ShowingPinnedMessages) or nameof(ShellViewModel.Workspace))
+        {
+            if (!ReferenceEquals(_sidebarSearchWorkspace, _vm?.Workspace))
+            {
+                _sidebarSearchWorkspace = null;
+                _sidebarSearchOrigin = null;
+            }
             PresentWorkspace();
+        }
         if (e.PropertyName == nameof(ShellViewModel.OverlayOpen))
         {
             Dispatcher.UIThread.Post(() =>
             {
                 if (_vm?.OverlayOpen == true)
                 {
+                    if (_vm.Overlay == ShellViewModel.ImageComposerOverlay && PhotoComposerPanel.FocusFirstAction()) return;
                     var target = _vm.Overlay is "direct" or "group" or "forward"
                         ? OverlaySheet.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(c => c.IsEffectivelyVisible && c.IsEffectivelyEnabled)
                         : null;
@@ -233,10 +248,14 @@ public partial class ShellView : UserControl
         {
             FilterChats();
             var chatId = _vm?.SelectedChat?.Id;
+            if (chatId != _presentedChatId) ResetHistoryViewport();
             if (chatId != _presentedChatId) _showChats = chatId == null;
             _presentedChatId = chatId;
             UpdateNavigation();
         }
+        if ((e.PropertyName == nameof(ShellViewModel.IsOpeningChat) && _vm?.IsOpeningChat == false) ||
+            e.PropertyName == nameof(ShellViewModel.HasOlderTimeline))
+            QueueHistoryCheck();
     }
 
     void Hook()
@@ -247,9 +266,17 @@ public partial class ShellView : UserControl
             _vm.Chats.CollectionChanged -= OnChatsChanged;
             _vm.PropertyChanged -= OnShellPropertyChanged;
             _vm.ScrollToEnd -= Scroll;
+            _vm.ConversationOpened -= ShowOpenedConversation;
             _vm.ScrollToMessage -= ScrollTo;
+            _vm.HistoryPrepending -= CaptureHistoryAnchor;
+            _vm.HistoryPrepended -= RestoreHistoryAnchor;
         }
+        ResetHistoryViewport();
+        _chatPosition = null;
+        _workspaceViews.Clear();
         _vm = DataContext as ShellViewModel;
+        _presentedChatId = _vm?.SelectedChat?.Id;
+        _showChats = _presentedChatId == null;
         if (_vm != null)
         {
             _vm.Chats.CollectionChanged += OnChatsChanged;
@@ -257,10 +284,21 @@ public partial class ShellView : UserControl
             FilterChats();
             UpdateSidebarSearch();
             _vm.ScrollToEnd += Scroll;
+            _vm.ConversationOpened += ShowOpenedConversation;
             _vm.ScrollToMessage += ScrollTo;
+            _vm.HistoryPrepending += CaptureHistoryAnchor;
+            _vm.HistoryPrepended += RestoreHistoryAnchor;
             PresentWorkspace();
         }
         EnsureLogHooks();
+        UpdateNavigation();
+    }
+
+    void ShowOpenedConversation()
+    {
+        _showChats = false;
+        UpdateNavigation();
+        ComposerInput.Focus();
     }
 
     void EnsureLogHooks()
@@ -273,6 +311,7 @@ public partial class ShellView : UserControl
             // ScrollViewer внутри шаблона пересоздаётся при IsVisible/HasChat —
             // bubbling с ListBox живёт стабильно.
             _log.AddHandler(ScrollViewer.ScrollChangedEvent, OnLogScrollChanged, RoutingStrategies.Bubble, handledEventsToo: true);
+            _log.AddHandler(InputElement.PointerWheelChangedEvent, OnHistoryWheel, RoutingStrategies.Tunnel, handledEventsToo: true);
             _log.TemplateApplied += OnLogTemplateApplied;
             _listHooked = true;
         }
@@ -284,10 +323,12 @@ public partial class ShellView : UserControl
 
     void OnTimelineSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_vm is not { } vm || sender is not ListBox list) return;
+        if (_restoringHistory || !ReferenceEquals(e.Source, sender) ||
+            _vm is not { } vm || sender is not ListBox list) return;
         vm.SelectedMessage = list.SelectedItem as MessageItem;
         if (list.SelectedItem is GroupActivityLine)
             list.SetCurrentValue(ListBox.SelectedItemProperty, null);
+        else OnLogSelectionChanged(sender, e);
     }
 
     void BindLogScrollViewer()
@@ -295,23 +336,17 @@ public partial class ShellView : UserControl
         if (_log == null) return;
         var sv = _log.FindDescendantOfType<ScrollViewer>();
         if (ReferenceEquals(sv, _logScroll)) return;
-        if (_logScroll != null)
-            _logScroll.ScrollChanged -= OnLogScrollChanged;
         _logScroll = sv;
-        if (_logScroll != null)
-            _logScroll.ScrollChanged += OnLogScrollChanged;
     }
 
     void TeardownLogHooks()
     {
-        if (_logScroll != null)
-        {
-            _logScroll.ScrollChanged -= OnLogScrollChanged;
-            _logScroll = null;
-        }
+        ResetHistoryViewport();
+        _logScroll = null;
         if (_listHooked && _log != null)
         {
             _log.RemoveHandler(ScrollViewer.ScrollChangedEvent, OnLogScrollChanged);
+            _log.RemoveHandler(InputElement.PointerWheelChangedEvent, OnHistoryWheel);
             _log.TemplateApplied -= OnLogTemplateApplied;
             _listHooked = false;
         }
@@ -320,25 +355,22 @@ public partial class ShellView : UserControl
 
     void OnLogScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        if (_visiblePage == null && sender is ScrollViewer scroll && ReferenceEquals(_logScroll, scroll))
-        {
-            var gap = scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y;
-            var previousGap = gap - e.ExtentDelta.Y + e.ViewportDelta.Y + e.OffsetDelta.Y;
-            var resized = Math.Abs(e.ViewportDelta.Y) > .5;
-            if ((resized || e.ExtentDelta.Y > .5) && previousGap <= 16)
-            {
-                Dispatcher.UIThread.Post(() =>
-                {
-                    if (_visiblePage == null && ReferenceEquals(_logScroll, scroll) && (resized || _vm?.IsRevealingMessage != true))
-                        scroll.ScrollToEnd();
-                }, DispatcherPriority.Background);
-            }
-        }
+        BindLogScrollViewer();
+        if (_visiblePage != null || !ReferenceEquals(e.Source, _logScroll) ||
+            _restoringHistory || _scrolling) return;
+        var positionChanged = e.OffsetDelta.Y != 0 && e.ExtentDelta.Y == 0 && e.ViewportDelta.Y == 0;
+        if (positionChanged) _followLatest = IsNearBottom();
+        // A pin jump adjusts _followLatest from the resulting viewport in ScrollTo.
+        // The pin strip's debounce must not block layout changes after the reader scrolls back down.
+        if ((e.ViewportDelta.Y != 0 || e.ExtentDelta.Y > 0) && _followLatest)
+            Scroll(force: false);
         Dispatcher.UIThread.Post(SyncPinFromViewport, DispatcherPriority.Background);
+        if (positionChanged || _vm?.OlderHistoryLoadFailed != true) QueueHistoryCheck();
     }
 
     void SyncPinFromViewport()
     {
+        UpdateLatestMessages();
         if (_visiblePage != null || _vm == null || !_vm.HasPins || _vm.Messages.Count == 0) return;
         var list = _log ?? this.FindControl<ListBox>("Log");
         if (list == null) return;
@@ -365,14 +397,29 @@ public partial class ShellView : UserControl
             _vm.SyncPinToVisible(lastVisible);
     }
 
-    void Scroll()
+    void Scroll(bool force)
     {
-        var chatId = _vm?.SelectedChat?.Id;
+        var vm = _vm;
+        var chatId = vm?.SelectedChat?.Id;
+        var generation = _viewportGeneration;
         Dispatcher.UIThread.Post(() =>
         {
-            if (_visiblePage != null || chatId == null || _vm?.SelectedChat?.Id != chatId || _vm.Timeline.Count == 0) return;
-            _logScroll?.ScrollToEnd();
+            if (vm == null || !ReferenceEquals(vm, _vm) || chatId == null ||
+                vm.SelectedChat?.Id != chatId || generation != _viewportGeneration ||
+                _visiblePage != null || vm.Timeline.Count == 0 || _restoringHistory ||
+                (!force && !_followLatest)) return;
+            _scrolling = true;
+            try
+            {
+                _log?.UpdateLayout();
+                BindLogScrollViewer();
+                _logScroll?.ScrollToEnd();
+                _log?.UpdateLayout();
+                _followLatest = true;
+            }
+            finally { _scrolling = false; }
             SyncPinFromViewport();
+            QueueHistoryCheck();
         }, DispatcherPriority.Background);
     }
 
@@ -380,14 +427,18 @@ public partial class ShellView : UserControl
     {
         if (this.FindControl<ListBox>("Log") is not { } list) return;
         if (!list.Items.Contains(item)) return;
+        _scrolling = true;
         try
         {
+            list.UpdateLayout();
             list.ScrollIntoView(item);
-            list.InvalidateMeasure();
-            list.InvalidateArrange();
+            list.UpdateLayout();
+            _followLatest = IsNearBottom();
         }
         catch { /* панель ещё не догнала новую страницу */ }
+        finally { _scrolling = false; }
         Dispatcher.UIThread.Post(SyncPinFromViewport, DispatcherPriority.Background);
+        QueueHistoryCheck();
     }
 
     void OnDragAreaPressed(object? sender, PointerPressedEventArgs e) => MainWindow.DragFrom(this, e);

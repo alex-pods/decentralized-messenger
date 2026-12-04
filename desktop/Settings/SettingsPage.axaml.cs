@@ -19,6 +19,7 @@ public sealed partial class SettingsPage : UserControl
         {
             AppPreferences.Changed += ShowSaveStatus;
             ShowSaveStatus();
+            ActiveTheme.Text = MessengerDesktop.Appearance.ThemeSettings.Current.Name;
             if (!_opened && section != null)
                 Dispatcher.UIThread.Post(() => this.FindControl<Control>(section)?.BringIntoView(), DispatcherPriority.Loaded);
             _opened = true;

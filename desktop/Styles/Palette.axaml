@@ -31,6 +31,9 @@
 
       <SolidColorBrush x:Key="MainFill" Color="{StaticResource Chassis}"/>
       <SolidColorBrush x:Key="SidebarFill" Color="{StaticResource Raised}"/>
+      <SolidColorBrush x:Key="ChatSidebarBrush" Color="#F4F6F7"/>
+      <SolidColorBrush x:Key="ChatDividerBrush" Color="#E3E7EB"/>
+      <SolidColorBrush x:Key="ChatSelectionBrush" Color="#E7EDF5"/>
       <SolidColorBrush x:Key="ElevatedFill" Color="{StaticResource Well}"/>
       <SolidColorBrush x:Key="HoverFill" Color="#F4F6F6"/>
       <SolidColorBrush x:Key="LineBrush" Color="#DCE2E6"/>

@@ -1,52 +1,55 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="using:MessengerDesktop" x:Class="MessengerDesktop.Views.Dialogs.UserProfilePage">
+  <DockPanel>
+    <WrapPanel DockPanel.Dock="Bottom" Margin="4,10,0,0">
+    <Button x:Name="WriteMessage" Classes="primary" HorizontalAlignment="Left"
+            MinHeight="38" Padding="14,0" Margin="0,3,7,0" IsEnabled="False" AutomationProperties.Name="Написать">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <local:Glyph Data="{StaticResource IcBubble}" Width="16" Height="16"/>
+        <TextBlock Text="Написать" VerticalAlignment="Center"/>
+      </StackPanel>
+    </Button>
+    <Button x:Name="StartSecretChat" Classes="secondaryAction" IsVisible="False"
+            MinHeight="38" Padding="11,0" Margin="0,3,4,0" AutomationProperties.Name="Секретный чат">
+      <StackPanel Orientation="Horizontal" Spacing="7">
+        <local:Glyph Data="{StaticResource IcShield}" Width="16" Height="16"/>
+        <TextBlock Text="Секретный чат" VerticalAlignment="Center"/>
+      </StackPanel>
+    </Button>
+    </WrapPanel>
   <ScrollViewer Classes="dialogScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
                 AllowAutoHide="False" ClipToBounds="True" SizeChanged="OnProfileSizeChanged">
-    <StackPanel x:Name="ProfileContent" Spacing="14" HorizontalAlignment="Left">
+    <StackPanel x:Name="ProfileContent" Spacing="15" HorizontalAlignment="Left">
       <ProgressBar x:Name="Loading" IsIndeterminate="True" Height="2"/>
-      <StackPanel HorizontalAlignment="Stretch" Spacing="7" Margin="0,12,0,4">
-        <Border x:Name="PhotoFrame" Width="82" Height="82" CornerRadius="41" HorizontalAlignment="Center"
+      <Grid ColumnDefinitions="Auto,*" Margin="4,2,4,0">
+        <Border x:Name="PhotoFrame" Width="62" Height="62" CornerRadius="31" VerticalAlignment="Top"
                 Background="{Binding Converter={StaticResource AvatarBrush}}" ClipToBounds="True">
           <Panel>
             <Image x:Name="Photo" Stretch="UniformToFill"/>
-            <TextBlock x:Name="Initial" Classes="avatarText" FontSize="30"/>
+            <TextBlock x:Name="Initial" Classes="avatarText" FontSize="26"/>
           </Panel>
         </Border>
-        <TextBlock x:Name="ContactName" FontSize="23" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"
-                   Margin="0,4,0,0"/>
-        <TextBlock x:Name="Activity" Classes="caption" TextWrapping="Wrap" TextAlignment="Center"/>
-        <Button x:Name="WriteMessage" Classes="primary" HorizontalAlignment="Center" MinHeight="38" Padding="16,0"
-                Margin="0,7,0,0" IsEnabled="False" AutomationProperties.Name="Написать">
-          <StackPanel Orientation="Horizontal" Spacing="9">
-            <local:Glyph Data="{StaticResource IcBubble}" Width="16" Height="16"/>
-            <TextBlock Text="Написать" VerticalAlignment="Center"/>
-          </StackPanel>
-        </Button>
-      </StackPanel>
-      <StackPanel x:Name="ProfileDetails" Spacing="0" IsVisible="False">
-        <Border Height="1" Background="{DynamicResource LineBrush}"/>
-        <Button x:Name="CopyUsername" Classes="profileRow" Cursor="Hand" Padding="6,8"
-                ToolTip.Tip="Скопировать тег" AutomationProperties.Name="Скопировать тег">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Spacing="3">
+        <StackPanel Grid.Column="1" Margin="14,0,0,0" Spacing="2" VerticalAlignment="Center">
+          <TextBlock x:Name="ContactName" Classes="workspaceIdentity" TextWrapping="Wrap"/>
+          <Button x:Name="CopyUsername" Classes="workspaceTag" IsVisible="False"
+                  ToolTip.Tip="Скопировать тег" AutomationProperties.Name="Скопировать тег">
+            <Grid ColumnDefinitions="*,Auto">
               <TextBlock x:Name="Username" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap"/>
-              <TextBlock x:Name="UsernameLabel" Text="Имя пользователя" Classes="caption" TextWrapping="Wrap"/>
-            </StackPanel>
-            <local:Glyph Grid.Column="1" Data="{StaticResource IcCopy}" Width="15" Height="15"/>
-          </Grid>
-        </Button>
-        <StackPanel x:Name="About" IsVisible="False">
-          <Border Height="1" Background="{DynamicResource LineBrush}"/>
-          <StackPanel Spacing="5" Margin="6,10,6,0">
-            <TextBlock Text="О себе" Classes="caption"/>
-            <TextBlock x:Name="Biography" TextWrapping="Wrap"/>
-          </StackPanel>
+              <local:Glyph Grid.Column="1" Data="{StaticResource IcCopy}" Margin="6,0,0,0" Width="13" Height="13"/>
+            </Grid>
+          </Button>
+          <TextBlock x:Name="Activity" Classes="caption" TextWrapping="Wrap"/>
+          <TextBlock x:Name="UsernameLabel" Text="Тег скопирован" Classes="caption" IsVisible="False"/>
         </StackPanel>
+      </Grid>
+      <StackPanel x:Name="About" IsVisible="False" Spacing="6" Margin="4,0">
+        <Border Classes="workspaceDivider" Margin="0,0,0,4"/>
+        <TextBlock Text="О себе" Classes="workspaceSection"/>
+        <SelectableTextBlock x:Name="Biography" TextWrapping="Wrap"/>
       </StackPanel>
-      <StackPanel Spacing="8">
-        <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" IsVisible="False"/>
-        <Button x:Name="Retry" Content="Попробовать снова" IsVisible="False"/>
-      </StackPanel>
+      <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" IsVisible="False"/>
+      <Button x:Name="Retry" Content="Попробовать снова" Classes="secondaryAction" IsVisible="False"/>
     </StackPanel>
   </ScrollViewer>
+  </DockPanel>
 </UserControl>

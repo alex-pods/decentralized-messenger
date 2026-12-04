@@ -10,8 +10,8 @@ public sealed record ThemeSettings(string Name, bool Dark, string Background, st
 {
     public static readonly ThemeSettings[] Presets =
     [
-        new("Светлая", false, "#F0F0E8", "#FFFFFF", "#29352F", "#33755C"),
-        new("Тёмная", true, "#191C20", "#25292D", "#E6EAEE", "#88C7A6"),
+        new("Светлая", false, "#F0F2F1", "#FCFDFD", "#202933", "#385C87"),
+        new("Тёмная", true, "#171C21", "#222930", "#ECF0F3", "#A7C3EE"),
         new("Бумага", false, "#F0ECE4", "#FFFCF5", "#38352F", "#87613B"),
         new("Полночь", true, "#111925", "#1B2838", "#E4ECF6", "#80B6F0")
     ];
@@ -76,9 +76,13 @@ public sealed record ThemeSettings(string Name, bool Dark, string Background, st
         Set(background, "ChassisBrush", "MainFill", "PanelFill", "RowHover");
         Set(surface, "RaisedBrush", "SidebarFill", "FieldBrush", "SheetFill", "ToastFill", "GlassFill", "ScreenInset");
         var incoming = theme.Dark ? Blend(text, surface, .05) : surface;
-        var outgoing = Blend(accent, surface, theme.Dark ? .26 : .18);
+        var outgoing = Blend(accent, surface, theme.Dark ? .18 : .15);
         Set(incoming, "BubbleTheirs");
         Set(outgoing, "BubbleMine");
+        Set(Blend(text, surface, theme.Dark ? .025 : .035), "ChatSidebarBrush");
+        Set(Blend(text, surface, theme.Dark ? .095 : .065), "ChatSearchBrush");
+        Set(Blend(accent, surface, theme.Dark ? .19 : .115), "ChatSelectionBrush");
+        Set(Blend(text, surface, theme.Dark ? .14 : .105), "ChatDividerBrush");
         Set(Blend(text, incoming, theme.Dark ? .16 : .10), "BubbleTheirsEdge");
         Set(Blend(text, outgoing, theme.Dark ? .14 : .10), "BubbleMineEdge");
         Set(text, "InkBrush", "OnFieldBrush", "LabelPrimary", "TitleText");

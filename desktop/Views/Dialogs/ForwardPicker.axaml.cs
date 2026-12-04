@@ -1,7 +1,7 @@
 using Avalonia.Controls;
-using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Collections.Specialized;
 using System.ComponentModel;
@@ -11,10 +11,13 @@ namespace MessengerDesktop.Views.Dialogs;
 public partial class ForwardPicker : UserControl
 {
     ShellViewModel? _vm;
+    bool _filterQueued;
 
     public ForwardPicker()
     {
         InitializeComponent();
+        DestinationSearch.AddHandler(InputElement.KeyDownEvent, OnSearchKeyDown, RoutingStrategies.Tunnel);
+        Destinations.AddHandler(InputElement.KeyDownEvent, OnDestinationsKeyDown, RoutingStrategies.Tunnel);
         AttachedToVisualTree += (_, _) => Connect(DataContext as ShellViewModel);
         DetachedFromVisualTree += (_, _) => Connect(null);
         DataContextChanged += (_, _) => { if (this.IsAttachedToVisualTree()) Connect(DataContext as ShellViewModel); };
@@ -54,7 +57,13 @@ public partial class ForwardPicker : UserControl
 
     void OnChatsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (_vm?.Overlay == "forward") Filter();
+        if (_vm?.Overlay != "forward" || _filterQueued) return;
+        _filterQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _filterQueued = false;
+            if (_vm?.Overlay == "forward") Filter();
+        }, DispatcherPriority.Background);
     }
 
     void OnSearchChanged(object? sender, TextChangedEventArgs e) => Filter();
@@ -80,9 +89,12 @@ public partial class ForwardPicker : UserControl
 
     void UpdateAction()
     {
-        if (SendForward != null)
-            SendForward.IsEnabled = Destinations.SelectedItem is ChatItem &&
-                _vm is { ForwardSource: not null, Busy: false, AntispamRequired: false };
+        if (SendForward == null) return;
+        var recipient = Destinations.SelectedItem as ChatItem;
+        ForwardRecipient.IsVisible = recipient != null;
+        ForwardRecipient.Text = recipient == null ? "" : $"Кому: {recipient.Title}";
+        SendForward.IsEnabled = recipient != null &&
+            _vm is { Overlay: "forward", ForwardSource: not null, Busy: false, AntispamRequired: false };
     }
 
     void OnClearSearch(object? sender, RoutedEventArgs e)
@@ -95,15 +107,38 @@ public partial class ForwardPicker : UserControl
     {
         if (e.Key == Key.Escape && !string.IsNullOrEmpty(DestinationSearch.Text))
             DestinationSearch.Clear();
-        else if (e.Key is Key.Enter or Key.Down &&
-                 !DestinationSearch.GetVisualDescendants().OfType<TextPresenter>().Any(p => !string.IsNullOrEmpty(p.PreeditText)))
+        else if (e.Key is Key.Enter or Key.Down && e.KeyModifiers == KeyModifiers.None &&
+                 !SearchResultKeys.IsComposing(DestinationSearch))
         {
             Filter();
-            if (Destinations.Items.Count == 0) return;
-            Destinations.SelectedIndex = 0;
-            if (e.Key == Key.Down) Destinations.Focus();
+            if (e.Key == Key.Down && Destinations.Items.Count > 0)
+            {
+                if (Destinations.SelectedIndex < 0) Destinations.SelectedIndex = 0;
+                Destinations.ScrollIntoView(Destinations.SelectedIndex);
+                if (Destinations.ContainerFromIndex(Destinations.SelectedIndex) is { } row) row.Focus();
+                else Destinations.Focus();
+            }
+            else if (e.Key == Key.Enter && !string.IsNullOrWhiteSpace(DestinationSearch.Text))
+            {
+                var match = ChatSearchFilter.ExactTag(DestinationSearch.Text) is { } tag
+                    ? Destinations.Items.OfType<ChatItem>().FirstOrDefault(chat => ChatSearchFilter.IsTagMatch(chat.Tag, tag))
+                    : null;
+                if (match != null || Destinations.Items.Count == 1)
+                    Destinations.SelectedItem = match ?? Destinations.Items[0];
+            }
         }
         else return;
+        e.Handled = true;
+    }
+
+    void OnDestinationsKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None) return;
+        if (e.Key == Key.Up && Destinations.SelectedIndex == 0)
+            DestinationSearch.Focus();
+        else if (e.Key == Key.Escape && !string.IsNullOrEmpty(DestinationSearch.Text))
+            OnClearSearch(sender, e);
+        else if (e.Key != Key.Enter) return;
         e.Handled = true;
     }
 }

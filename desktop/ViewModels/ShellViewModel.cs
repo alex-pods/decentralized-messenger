@@ -15,12 +15,14 @@ namespace MessengerDesktop;
 public partial class ShellViewModel : ObservableObject
 {
     private readonly Navigator _nav;
+    private readonly AccountManager _accounts;
     private readonly MessengerClient _api;
     private readonly LiveConnection _live;
-    private readonly Dictionary<long, string> _names = new();
+    private readonly Action _sessionRevokedHandler;
+    private readonly Dictionary<string, string> _names = new();
     private readonly object _avatarLoadsGate = new();
-    private readonly Dictionary<long, Task<byte[]?>> _avatarLoads = new();
-    private readonly ConcurrentDictionary<long, int> _avatarVersions = new();
+    private readonly Dictionary<string, Task<byte[]?>> _avatarLoads = new();
+    private readonly ConcurrentDictionary<string, int> _avatarVersions = new();
     private ProfileDto _me;
     private string _myRole = "";
     private readonly List<PinItem> _pins = new();
@@ -28,11 +30,16 @@ public partial class ShellViewModel : ObservableObject
     private int _pinJump;
     private long _pinSyncQuietUntil;
     private int _historyFetch;
+    private CancellationTokenSource? _historyCancellation;
     private int _openGen;
     private bool _suppress;
     private bool _closed;
+    private bool _endingAccount;
 
-    public event Action? ScrollToEnd;
+    public event Action<bool>? ScrollToEnd;
+    public event Action? ConversationOpened;
+    public event Action? HistoryPrepending;
+    public event Action? HistoryPrepended;
 
     public ObservableCollection<ChatItem> Chats { get; } = new();
     public ObservableCollection<MessageItem> Messages { get; } = new();
@@ -45,6 +52,8 @@ public partial class ShellViewModel : ObservableObject
     [ObservableProperty] private string? _error;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSendDraft))]
+    [NotifyPropertyChangedFor(nameof(CanToggleRelay))]
+    [NotifyPropertyChangedFor(nameof(CanOpenImageComposer))]
     private bool _busy;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSendDraft))]
@@ -53,7 +62,6 @@ public partial class ShellViewModel : ObservableObject
     private string _draft = "";
     [ObservableProperty] private bool _searching;
     [ObservableProperty] private string _searchHint = "";
-    private int _searchGeneration;
     [ObservableProperty] private string _searchQuery = "";
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CreateGroupCommand))]
@@ -74,15 +82,21 @@ public partial class ShellViewModel : ObservableObject
         }
     }
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasOlderTimeline))] private bool _hasMore;
+    [ObservableProperty] private bool _isLoadingHistory;
+    [ObservableProperty] private bool _isOpeningChat;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsGroup))]
     [NotifyPropertyChangedFor(nameof(HasChat))]
     [NotifyPropertyChangedFor(nameof(CanSendDraft))]
+    [NotifyPropertyChangedFor(nameof(CanOpenImageComposer))]
     [NotifyPropertyChangedFor(nameof(ChatTitle))]
     [NotifyPropertyChangedFor(nameof(WorkspaceTitle))]
     [NotifyPropertyChangedFor(nameof(CanManagePins))]
     [NotifyPropertyChangedFor(nameof(CanPin))]
+    [NotifyPropertyChangedFor(nameof(RelayArmed))]
+    [NotifyPropertyChangedFor(nameof(CanToggleRelay))]
+    [NotifyPropertyChangedFor(nameof(ComposerWatermark))]
     private ChatItem? _selectedChat;
 
     [ObservableProperty]
@@ -102,12 +116,15 @@ public partial class ShellViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ComposeHint))]
     [NotifyPropertyChangedFor(nameof(ComposeDetail))]
     [NotifyPropertyChangedFor(nameof(HasComposeHint))]
+    [NotifyPropertyChangedFor(nameof(CanToggleRelay))]
     private MessageItem? _replyTo;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ComposeHint))]
     [NotifyPropertyChangedFor(nameof(ComposeDetail))]
     [NotifyPropertyChangedFor(nameof(HasComposeHint))]
+    [NotifyPropertyChangedFor(nameof(CanToggleRelay))]
+    [NotifyPropertyChangedFor(nameof(CanOpenImageComposer))]
     private MessageItem? _editing;
 
     [ObservableProperty]
@@ -119,8 +136,13 @@ public partial class ShellViewModel : ObservableObject
 
     [ObservableProperty] private MessageItem? _forwardSource;
 
-    partial void OnOverlayChanged(string value) =>
+    partial void OnOverlayChanged(string value)
+    {
+        if (value is not ("direct" or "group")) CancelPeopleSearch();
+        if (value != "images") ClearImagePreviews();
+        if (value != ImageComposerOverlay) CloseImageComposer();
         ForwardSource = value == "forward" && CanForward ? SelectedMessage : null;
+    }
 
     [ObservableProperty] private bool _showMoreReactions;
     public IReadOnlyList<string> QuickReactions => ReactionCatalog.Main;
@@ -132,30 +154,35 @@ public partial class ShellViewModel : ObservableObject
     public bool HasDraftLengthHint => Draft.Trim().Length > 3800;
     public bool CanSendDraft => HasChat && !Busy && !AntispamRequired && !string.IsNullOrWhiteSpace(Draft) && Draft.Trim().Length <= 4096;
     public bool HasAvatar => Avatar is not null;
-    public long CurrentUserId => _me.Id;
+    [ObservableProperty] private bool _accountOperationBusy;
+    public bool IsClosed => _closed;
+    internal bool IsEndingAccount => _endingAccount;
+    public string CurrentUserId => _me.Id;
+    internal AccountIdentity CurrentIdentity => AccountIdentity.Create(_api.ServerBase, _me.Id, _api.ServerFingerprint);
     internal MessengerClient ThemeApi => _api;
     public string ChatTitle => SelectedChat?.Title ?? "";
     public bool OverlayOpen => Overlay.Length > 0;
     public bool IsOpeningDirectChat => Overlay == "direct";
-    public bool HasDedicatedOverlayLayout => Overlay == "forward";
+    public bool HasDedicatedOverlayLayout => Overlay is "forward" or ImageComposerOverlay;
     public string OverlayTitle => Overlay switch
     {
         "direct" => "Новый личный чат",
         "group" => "Новая группа",
         "forward" => "Переслать сообщение",
+        "images" => "Картинки в сообщении",
+        ImageComposerOverlay => "Прикрепить фото",
         _ => ""
     };
     public bool HasMessageActions => SelectedMessage != null;
     public bool CanEdit => SelectedMessage is { Mine: true, IsDeleted: false, IsNotStored: false, IsForwarded: false };
     public bool CanForward => SelectedMessage is { IsDeleted: false, IsNotStored: false };
     public bool CanDeleteEveryone =>
-        SelectedMessage is { IsDeleted: false } && (SelectedMessage.Mine || _myRole is "owner" or "admin");
+        SelectedMessage is { IsDeleted: false, IsRelayed: false } && (SelectedMessage.Mine || _myRole is "owner" or "admin");
     public bool CanManagePins => HasChat && (!IsGroup || _myRole is "owner" or "admin");
     public bool CanPin => CanManagePins && SelectedMessage is { IsDeleted: false, IsNotStored: false };
     public bool SelectedIsPinned => SelectedMessage != null && _pins.Any(p => p.MessageId == SelectedMessage.Id);
     public string PinActionLabel => SelectedIsPinned ? "Открепить у всех" : "Закрепить для всех";
     public string UserTag => "@" + _me.Tag;
-    public string ServerLabel => _api.ServerBase;
     PinListItem? ShownPin => _stripPins.Count == 0 ? null : _stripPins[Math.Clamp(_pinIndex, 0, _stripPins.Count - 1)];
     public bool HasPins => ShownPin != null;
     public string PinText => ShownPin is { } pin ? MessageMapper.Trim(pin.Text, 120) : "";
@@ -169,15 +196,21 @@ public partial class ShellViewModel : ObservableObject
         : ReplyTo?.SenderName;
     public string? ComposeDetail => ReplyTo is { } original && Editing == null ? MessageMapper.Trim(original.Text, 100) : null;
 
-    public ShellViewModel(Navigator nav, MessengerClient api, ProfileDto me)
+    public ShellViewModel(Navigator nav, MessengerClient api, ProfileDto me, AccountManager? accounts = null,
+        string? legacyServerAddress = null)
     {
         Messages.CollectionChanged += (_, _) => ScheduleTimelineUpdate();
         _nav = nav;
+        _accounts = accounts ?? (nav.Accounts ??= new AccountManager(nav));
+        nav.Accounts ??= _accounts;
+        _accounts.Attach(this);
         _api = api;
         _api.AntispamChanged += OnAntispamChanged;
+        _api.RelayCapabilityChanged += OnRelayCapabilityChanged;
         AntispamRequired = _api.AntispamBlocked;
         _ = _api.DiscoverAntispam();
         _me = me;
+        _history = OpenLocalHistory(legacyServerAddress);
         _names[me.Id] = me.DisplayName;
         Header = $"{me.DisplayName}  @{me.Tag}";
         DisplayName = me.DisplayName;
@@ -187,20 +220,23 @@ public partial class ShellViewModel : ObservableObject
         _live = new LiveConnection(api);
         _live.Event += e => Dispatcher.UIThread.Post(() => Apply(e));
         _live.State += s => Dispatcher.UIThread.Post(() => Status = s);
-        _live.SessionRevoked += () => Dispatcher.UIThread.Post(() => ForceLogout("Сессия завершена. Войдите снова."));
+        _live.IdentityRejected += warning => Dispatcher.UIThread.Post(() => Error = warning);
+        _sessionRevokedHandler = () => _accounts.SessionRevoked(this);
+        _live.SessionRevoked += _sessionRevokedHandler;
         _live.Reconnected += () => Dispatcher.UIThread.Post(() =>
         {
             _ = CatchUpAfterReconnect();
+            _ = ReloadChats();
             _ = LoadGroupActivity(SelectedChat);
         });
         _ = _live.RunAsync();
         _ = ReloadChats();
+        StartSecretChats();
     }
 
     [RelayCommand] void CloseOverlay()
     {
-        ++_searchGeneration;
-        Searching = false;
+        CancelPeopleSearch();
         Overlay = "";
         Error = null;
     }
@@ -209,44 +245,71 @@ public partial class ShellViewModel : ObservableObject
     [RelayCommand]
     async Task Logout()
     {
-        try { await _api.Logout(); } catch { /* локальную сессию забываем в любом случае */ }
-        ForceLogout(null);
+        await _accounts.LogoutAsync(this);
     }
 
-    void ForceLogout(string? error)
+    internal async Task LogoutFromServerAsync()
+    {
+        _endingAccount = true;
+        await _api.Logout();
+    }
+
+    internal void ReleaseResources()
     {
         if (_closed) return;
         _closed = true;
+        _secretUpdates?.Cancel();
+        CancelPeopleSearch();
+        ClearImagePreviews();
+        CancelHistoryLoad();
+        _live.SessionRevoked -= _sessionRevokedHandler;
+        CloseImageComposer();
+        foreach (var composer in _pendingImageSends.Values) composer.Dispose();
+        _pendingImageSends.Clear();
         _live.Dispose();
         _api.AntispamChanged -= OnAntispamChanged;
+        _api.RelayCapabilityChanged -= OnRelayCapabilityChanged;
+        _liveMessages.Clear();
+        _relayDrafts.Clear();
+        _relayAttempts.Clear();
         _api.Dispose();
         DisposeItems(Chats);
         DisposeItems(SearchResults, GroupDraft);
         DisposeItems(GroupDraft, SearchResults);
         DisposeItems(Members);
+        Timeline.Clear();
+        _activity.Clear();
+        DisposeItems(Messages);
+        PinList.Clear();
         Avatar = null;
         SetDraftAvatar(null);
-        SessionStore.Clear();
-        _nav.Go(new LoginViewModel(_nav, _api.ServerBase, error));
     }
 
     void ResetSearch()
     {
-        ++_searchGeneration;
-        Searching = false;
+        CancelPeopleSearch();
         SearchHint = "";
         Error = null;
         SearchQuery = "";
         DisposeItems(SearchResults, GroupDraft);
     }
 
-    string NameOf(long id) => id == _me.Id ? "Вы" : _names.TryGetValue(id, out var n) ? n : "#" + id;
+    string NameOf(string id) => id == _me.Id ? "Вы" : _names.TryGetValue(id, out var n) ? n : "#" + id;
 
-    void RequestScroll() => Dispatcher.UIThread.Post(() => ScrollToEnd?.Invoke());
+    void RequestScroll(bool force = true)
+    {
+        var gen = _openGen;
+        var chatId = SelectedChat?.Id;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_closed && gen == _openGen && chatId == SelectedChat?.Id)
+                ScrollToEnd?.Invoke(force);
+        });
+    }
 
     static Task Ui(Action action) => Dispatcher.UIThread.InvokeAsync(action).GetTask();
 
-    async Task LoadAvatar(long userId, Action<byte[]?> apply)
+    async Task LoadAvatar(string userId, Action<byte[]?> apply)
     {
         var version = _avatarVersions.GetOrAdd(userId, 0);
         try
@@ -265,7 +328,7 @@ public partial class ShellViewModel : ObservableObject
         }
     }
 
-    Task<byte[]?> GetAvatarBytes(long userId)
+    Task<byte[]?> GetAvatarBytes(string userId)
     {
         lock (_avatarLoadsGate)
         {
@@ -285,7 +348,7 @@ public partial class ShellViewModel : ObservableObject
         }
     }
 
-    void RefreshAvatar(long userId, byte[]? bytes)
+    void RefreshAvatar(string userId, byte[]? bytes)
     {
         foreach (var chat in Chats.Where(c => c.AvatarUserId == userId)) chat.Avatar = CreateAvatar(bytes);
         foreach (var user in SearchResults.Concat(GroupDraft).Where(u => u.Id == userId)) user.Avatar = CreateAvatar(bytes);
@@ -293,7 +356,7 @@ public partial class ShellViewModel : ObservableObject
         if (userId == _me.Id) Avatar = CreateAvatar(bytes);
     }
 
-    void InvalidateAvatar(long userId)
+    void InvalidateAvatar(string userId)
     {
         _avatarVersions.AddOrUpdate(userId, 1, (_, version) => version + 1);
         lock (_avatarLoadsGate) _avatarLoads.Remove(userId);

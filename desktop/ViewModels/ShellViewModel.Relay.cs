@@ -79,7 +79,7 @@ public partial class ShellViewModel
         if (SelectedChat?.Id == chatId)
         {
             InsertInOrder(MessageMapper.ToItem(message, _me.Id, NameOf));
-            if (Messages.LastOrDefault()?.Id == message.Id) RequestScroll();
+            if (Messages.LastOrDefault()?.Id == message.Id) RequestScroll(force: message.SenderId == _me.Id);
         }
         else if (message.SenderId != _me.Id) target.Unread = true;
     }

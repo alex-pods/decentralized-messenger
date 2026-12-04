@@ -82,13 +82,13 @@ public partial class ShellViewModel
     }
 
     private async Task<List<MessageDto>> FetchHistory(string chatId, int limit, long? beforeSequence = null,
-        long? afterSequence = null, bool preferCacheOnError = true)
+        long? afterSequence = null, bool preferCacheOnError = true, CancellationToken ct = default)
     {
         var version = HistoryVersion(chatId);
         var listVersion = _chatListVersion;
         try
         {
-            var page = await _api.GetMessages(chatId, limit, beforeSequence: beforeSequence, afterSequence: afterSequence);
+            var page = await _api.GetMessages(chatId, limit, ct: ct, beforeSequence: beforeSequence, afterSequence: afterSequence);
             if (version == HistoryVersion(chatId) && listVersion == _chatListVersion)
                 CacheHistory(store => store.SavePage(chatId, page, limit, beforeSequence, afterSequence));
             return page;
@@ -98,9 +98,10 @@ public partial class ShellViewModel
             DropChat(chatId);
             throw;
         }
-        catch (Exception ex) when (preferCacheOnError && afterSequence == null && CanUseLocalHistory(ex))
+        catch (Exception ex) when (!ct.IsCancellationRequested && preferCacheOnError && afterSequence == null && CanUseLocalHistory(ex))
         {
             var cached = await ReadLocalHistory(store => store.ReadMessages(chatId, limit, beforeSequence));
+            ct.ThrowIfCancellationRequested();
             if (cached == null) throw;
             if (SelectedChat?.Id == chatId) Error = "Нет соединения. Показана история с устройства.";
             return cached;

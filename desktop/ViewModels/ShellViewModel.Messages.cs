@@ -7,7 +7,8 @@ public partial class ShellViewModel
 {
     async Task OpenChat(ChatItem chat)
     {
-        var gen = ++_openGen;
+        var gen = _openGen;
+        IsOpeningChat = true;
         try
         {
             Error = null;
@@ -17,37 +18,70 @@ public partial class ShellViewModel
             var members = await membersTask;
             var messages = await messagesTask;
             if (gen != _openGen || SelectedChat?.Id != chat.Id) return;
-            await Ui(() => Fill(chat, members, messages, replace: true));
+            await Ui(() =>
+            {
+                if (!SameChat(gen, chat.Id)) return;
+
+                Fill(chat, members, messages, replace: true);
+                UpdateTimeline();
+                RequestScroll();
+            });
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (SameChat(gen, chat.Id))
+                    IsOpeningChat = false;
+            }, DispatcherPriority.Background);
             await LoadPins(chat, gen);
+            if (!SameChat(gen, chat.Id)) return;
             _live.Follow(chat.Id);
             if (messages.Count > 0)
             {
                 try { await _api.MarkRead(chat.Id, messages[^1].Id); }
                 catch { /* прочтение не блокирует чат */ }
             }
-            RequestScroll();
         }
         catch (Exception ex)
         {
             if (gen == _openGen) Error = Friendly(ex);
         }
+        finally { if (gen == _openGen) IsOpeningChat = false; }
     }
 
     async Task ReloadMessages()
     {
         var chat = SelectedChat;
         if (chat == null) return;
-        var gen = _openGen;
-        var members = await FetchHistoryMembers(chat.Id);
-        var messages = await FetchHistory(chat.Id, 50, preferCacheOnError: false);
-        if (gen != _openGen || SelectedChat?.Id != chat.Id) return;
-        await Ui(() => Fill(chat, members, messages, replace: true));
-        await LoadPins(chat, gen);
-        if (messages.Count > 0)
+        CancelHistoryLoad();
+        var gen = ++_openGen;
+        IsOpeningChat = true;
+        try
         {
-            try { await _api.MarkRead(chat.Id, messages[^1].Id); } catch { }
+            var members = await FetchHistoryMembers(chat.Id);
+            var messages = await FetchHistory(chat.Id, 50, preferCacheOnError: false);
+            if (!SameChat(gen, chat.Id)) return;
+            await Ui(() =>
+            {
+                if (!SameChat(gen, chat.Id)) return;
+
+                Fill(chat, members, messages, replace: true);
+                UpdateTimeline();
+                RequestScroll();
+            });
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (SameChat(gen, chat.Id))
+                    IsOpeningChat = false;
+            }, DispatcherPriority.Background);
+            await LoadPins(chat, gen);
+            if (!SameChat(gen, chat.Id)) return;
+            if (messages.Count > 0)
+            {
+                try { await _api.MarkRead(chat.Id, messages[^1].Id); } catch { }
+            }
         }
-        RequestScroll();
+        finally { if (gen == _openGen) IsOpeningChat = false; }
     }
 
     /// <summary>После reconnect / close 4008: догнать пропущенное по sequence.</summary>
@@ -87,7 +121,7 @@ public partial class ShellViewModel
             {
                 try { await _api.MarkRead(chat.Id, last.Id); } catch { }
             }
-            RequestScroll();
+            RequestScroll(force: false);
             _ = LoadPins(chat, gen);
         }
         catch (Exception ex) { Error = Friendly(ex); }
@@ -118,52 +152,89 @@ public partial class ShellViewModel
         }
     }
 
-    [RelayCommand]
-    async Task LoadOlder()
+    public async Task<bool> LoadOlderAsync()
     {
         var chat = SelectedChat;
-        if (chat == null || !HasOlderTimeline || Busy) return;
+        if (_closed || chat == null || !HasOlderTimeline || IsOpeningChat || IsLoadingHistory)
+            return false;
         var gen = _openGen;
         var fetch = ++_historyFetch;
         var beforeSequence = HasMore ? FirstStoredMessage()?.Sequence : null;
-        var beforeActivity = HasMoreActivity ? _activity.Keys.Min() : (long?)null;
-        Busy = true;
+        var beforeActivity = HasMoreActivity && _activity.Count > 0 ? _activity.Keys.Min() : (long?)null;
+        using var cancellation = new CancellationTokenSource();
+        _historyCancellation = cancellation;
+        IsLoadingHistory = true;
+        var added = false;
         try
         {
-            var page = beforeSequence is { } sequence ? await FetchHistory(chat.Id, 50, beforeSequence: sequence) : null;
-            if (fetch != _historyFetch || !SameChat(gen, chat.Id)) return;
+            Error = null;
+            var page = beforeSequence is { } id
+                ? await FetchHistory(chat.Id, 50, beforeSequence: id, ct: cancellation.Token)
+                : null;
+            if (fetch != _historyFetch || !SameChat(gen, chat.Id)) return false;
+            var events = beforeActivity is { } activityId
+                ? await GetActivity(chat.Id, activityId, cancellation.Token)
+                : null;
+            if (fetch != _historyFetch || !SameChat(gen, chat.Id)) return false;
+
             await Ui(() =>
             {
                 if (fetch != _historyFetch || !SameChat(gen, chat.Id)) return;
-                if (page != null)
+                var existing = Messages.Select(m => m.Id).ToHashSet();
+                var older = page?.Where(m => m.Sequence < beforeSequence && existing.Add(m.Id))
+                    .OrderBy(m => m.Sequence).ToList() ?? new List<MessageDto>();
+                var olderEvents = events?.Where(e => e.Id < beforeActivity).ToArray()
+                    ?? Array.Empty<GroupActivityItem>();
+                if (page != null) HasMore = page.Count >= 50 && older.Count > 0;
+                if (events != null) HasMoreActivity = events.Length >= ActivityPageSize && olderEvents.Length > 0;
+                added = older.Count > 0 || olderEvents.Any(e => !_activity.ContainsKey(e.Id));
+                if (!added) return;
+
+                // Capture the current viewport after both requests, then update the
+                // displayed Timeline synchronously before restoring its position.
+                HistoryPrepending?.Invoke();
+                try
                 {
-                    InsertOlder(page);
-                    HasMore = page.Count >= 50;
+                    InsertOlder(older);
+                    AddActivity(olderEvents);
+                    UpdateTimeline();
                 }
+                finally { HistoryPrepended?.Invoke(); }
             });
-            if (beforeActivity is { } activityId)
-            {
-                var olderEvents = (await GetActivity(chat.Id, activityId)).Where(item => item.Id < activityId).ToArray();
-                if (fetch != _historyFetch || !SameChat(gen, chat.Id)) return;
-                HasMoreActivity = olderEvents.Length == ActivityPageSize;
-                AddActivity(olderEvents);
-            }
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (gen == _openGen) Error = Friendly(ex);
+            if (fetch == _historyFetch && SameChat(gen, chat.Id)) Error = Friendly(ex);
         }
-        finally { if (fetch == _historyFetch) Busy = false; }
+        finally
+        {
+            if (fetch == _historyFetch)
+            {
+                _historyCancellation = null;
+                IsLoadingHistory = false;
+            }
+        }
+        return added;
     }
+
+    void CancelHistoryLoad()
+    {
+        ++_historyFetch;
+        ++_pinJump;
+        _historyCancellation?.Cancel();
+        _historyCancellation = null;
+        IsLoadingHistory = false;
+    }
+
+    bool SameChat(int gen, string chatId) =>
+        !_closed && gen == _openGen && SelectedChat?.Id == chatId;
 
     void InsertOlder(List<MessageDto> page)
     {
         foreach (var message in page)
             InsertInOrder(MessageMapper.ToItem(message, _me.Id, NameOf));
     }
-
-    bool SameChat(int gen, string chatId) =>
-        gen == _openGen && SelectedChat?.Id == chatId;
 
     [RelayCommand]
     async Task Send()
@@ -396,6 +467,8 @@ public partial class ShellViewModel
 
     async Task JumpToMessage(ChatItem chat, string messageId, bool cyclePin)
     {
+        if (_closed || IsOpeningChat || SelectedChat?.Id != chat.Id) return;
+        CancelHistoryLoad();
         var gen = _openGen;
         var jump = ++_pinJump;
         Error = null;
@@ -407,7 +480,9 @@ public partial class ShellViewModel
         }
 
         var fetch = ++_historyFetch;
-        Busy = true;
+        using var cancellation = new CancellationTokenSource();
+        _historyCancellation = cancellation;
+        IsLoadingHistory = true;
         var older = new List<MessageDto>();
         var hasMore = HasMore;
         var beforeSequence = FirstStoredMessage()?.Sequence;
@@ -418,7 +493,7 @@ public partial class ShellViewModel
                 if (!SameJump(gen, jump, chat.Id)) return;
                 if (beforeSequence is null || !hasMore)
                     break;
-                var page = await FetchHistory(chat.Id, 50, beforeSequence: beforeSequence.Value);
+                var page = await FetchHistory(chat.Id, 50, beforeSequence: beforeSequence.Value, ct: cancellation.Token);
                 if (fetch != _historyFetch || !SameJump(gen, jump, chat.Id)) return;
                 if (page.Count == 0 || page[0].Sequence >= beforeSequence)
                 {
@@ -435,6 +510,7 @@ public partial class ShellViewModel
                 if (fetch != _historyFetch || !SameJump(gen, jump, chat.Id)) return;
                 if (older.Count > 0)
                 {
+                    _pinSyncQuietUntil = Environment.TickCount64 + 450;
                     InsertOlder(older);
                     UpdateTimeline();
                 }
@@ -442,6 +518,7 @@ public partial class ShellViewModel
                 RevealMessage(messageId, cyclePin);
             });
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception ex)
         {
             if (SameJump(gen, jump, chat.Id))
@@ -450,7 +527,12 @@ public partial class ShellViewModel
         finally
         {
             if (fetch == _historyFetch)
-                await Ui(() => { if (fetch == _historyFetch) Busy = false; });
+                await Ui(() =>
+                {
+                    if (fetch != _historyFetch) return;
+                    _historyCancellation = null;
+                    IsLoadingHistory = false;
+                });
         }
     }
 
@@ -715,7 +797,7 @@ public partial class ShellViewModel
         {
             var item = MessageMapper.ToItem(message, _me.Id, NameOf);
             InsertInOrder(item);
-            if (Messages.LastOrDefault() == item) RequestScroll();
+            if (Messages.LastOrDefault() == item) RequestScroll(force: message.SenderId == _me.Id);
             if (unread) _ = _api.MarkRead(chat.Id, message.Id);
         }
         else

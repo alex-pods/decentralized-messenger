@@ -41,19 +41,19 @@ public partial class ShellViewModel
         catch (ObjectDisposedException) when (_closed) { }
     }
 
-    async Task<GroupActivityItem[]> GetActivity(string chatId, long? beforeId = null)
+    async Task<GroupActivityItem[]> GetActivity(string chatId, long? beforeId = null, CancellationToken ct = default)
     {
         var path = $"chats/{chatId}/activity";
         if (beforeId is { } id) path += $"?before_id={id}";
         var version = HistoryVersion(chatId);
         try
         {
-            var items = await _api.Send<GroupActivityItem[]>(HttpMethod.Get, path, null, default) ?? [];
+            var items = await _api.Send<GroupActivityItem[]>(HttpMethod.Get, path, null, ct) ?? [];
             if (version == HistoryVersion(chatId))
                 CacheHistory(store => store.SaveActivity(chatId, items));
             return items;
         }
-        catch (Exception ex) when (CanUseLocalHistory(ex))
+        catch (Exception ex) when (!ct.IsCancellationRequested && CanUseLocalHistory(ex))
         {
             var cached = await ReadLocalHistory(store => store.ReadActivity(chatId, ActivityPageSize, beforeId));
             if (cached == null) throw;
@@ -75,7 +75,10 @@ public partial class ShellViewModel
     {
         if (_timelineUpdateQueued) return;
         _timelineUpdateQueued = true;
-        Dispatcher.UIThread.Post(UpdateTimeline);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_timelineUpdateQueued) UpdateTimeline();
+        });
     }
 
     void UpdateTimeline()

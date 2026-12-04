@@ -15,8 +15,10 @@ namespace MessengerDesktop;
 public partial class ShellViewModel : ObservableObject
 {
     private readonly Navigator _nav;
+    private readonly AccountManager _accounts;
     private readonly MessengerClient _api;
     private readonly LiveConnection _live;
+    private readonly Action _sessionRevokedHandler;
     private readonly Dictionary<string, string> _names = new();
     private readonly object _avatarLoadsGate = new();
     private readonly Dictionary<string, Task<byte[]?>> _avatarLoads = new();
@@ -32,6 +34,7 @@ public partial class ShellViewModel : ObservableObject
     private int _openGen;
     private bool _suppress;
     private bool _closed;
+    private bool _endingAccount;
 
     public event Action<bool>? ScrollToEnd;
     public event Action? HistoryPrepending;
@@ -146,7 +149,11 @@ public partial class ShellViewModel : ObservableObject
     public bool HasDraftLengthHint => Draft.Trim().Length > 3800;
     public bool CanSendDraft => HasChat && !Busy && !AntispamRequired && !string.IsNullOrWhiteSpace(Draft) && Draft.Trim().Length <= 4096;
     public bool HasAvatar => Avatar is not null;
+    [ObservableProperty] private bool _accountOperationBusy;
+    public bool IsClosed => _closed;
+    internal bool IsEndingAccount => _endingAccount;
     public string CurrentUserId => _me.Id;
+    internal AccountIdentity CurrentIdentity => AccountIdentity.Create(_api.ServerBase, _me.Id, _api.ServerFingerprint);
     internal MessengerClient ThemeApi => _api;
     public string ChatTitle => SelectedChat?.Title ?? "";
     public bool OverlayOpen => Overlay.Length > 0;
@@ -170,7 +177,6 @@ public partial class ShellViewModel : ObservableObject
     public bool SelectedIsPinned => SelectedMessage != null && _pins.Any(p => p.MessageId == SelectedMessage.Id);
     public string PinActionLabel => SelectedIsPinned ? "Открепить у всех" : "Закрепить для всех";
     public string UserTag => "@" + _me.Tag;
-    public string ServerLabel => _api.ServerBase;
     PinListItem? ShownPin => _stripPins.Count == 0 ? null : _stripPins[Math.Clamp(_pinIndex, 0, _stripPins.Count - 1)];
     public bool HasPins => ShownPin != null;
     public string PinText => ShownPin is { } pin ? MessageMapper.Trim(pin.Text, 120) : "";
@@ -184,10 +190,14 @@ public partial class ShellViewModel : ObservableObject
         : ReplyTo?.SenderName;
     public string? ComposeDetail => ReplyTo is { } original && Editing == null ? MessageMapper.Trim(original.Text, 100) : null;
 
-    public ShellViewModel(Navigator nav, MessengerClient api, ProfileDto me, string? legacyServerAddress = null)
+    public ShellViewModel(Navigator nav, MessengerClient api, ProfileDto me, AccountManager? accounts = null,
+        string? legacyServerAddress = null)
     {
         Messages.CollectionChanged += (_, _) => ScheduleTimelineUpdate();
         _nav = nav;
+        _accounts = accounts ?? (nav.Accounts ??= new AccountManager(nav));
+        nav.Accounts ??= _accounts;
+        _accounts.Attach(this);
         _api = api;
         _api.AntispamChanged += OnAntispamChanged;
         _api.RelayCapabilityChanged += OnRelayCapabilityChanged;
@@ -205,7 +215,8 @@ public partial class ShellViewModel : ObservableObject
         _live.Event += e => Dispatcher.UIThread.Post(() => Apply(e));
         _live.State += s => Dispatcher.UIThread.Post(() => Status = s);
         _live.IdentityRejected += warning => Dispatcher.UIThread.Post(() => Error = warning);
-        _live.SessionRevoked += () => Dispatcher.UIThread.Post(() => ForceLogout("Сессия завершена. Войдите снова."));
+        _sessionRevokedHandler = () => _accounts.SessionRevoked(this);
+        _live.SessionRevoked += _sessionRevokedHandler;
         _live.Reconnected += () => Dispatcher.UIThread.Post(() =>
         {
             _ = CatchUpAfterReconnect();
@@ -228,16 +239,22 @@ public partial class ShellViewModel : ObservableObject
     [RelayCommand]
     async Task Logout()
     {
-        try { await _api.Logout(); } catch { /* локальную сессию забываем в любом случае */ }
-        ForceLogout(null);
+        await _accounts.LogoutAsync(this);
     }
 
-    void ForceLogout(string? error)
+    internal async Task LogoutFromServerAsync()
+    {
+        _endingAccount = true;
+        await _api.Logout();
+    }
+
+    internal void ReleaseResources()
     {
         if (_closed) return;
         _closed = true;
         ClearImagePreviews();
         CancelHistoryLoad();
+        _live.SessionRevoked -= _sessionRevokedHandler;
         _live.Dispose();
         _api.AntispamChanged -= OnAntispamChanged;
         _api.RelayCapabilityChanged -= OnRelayCapabilityChanged;
@@ -249,10 +266,12 @@ public partial class ShellViewModel : ObservableObject
         DisposeItems(SearchResults, GroupDraft);
         DisposeItems(GroupDraft, SearchResults);
         DisposeItems(Members);
+        Timeline.Clear();
+        _activity.Clear();
+        DisposeItems(Messages);
+        PinList.Clear();
         Avatar = null;
         SetDraftAvatar(null);
-        SessionStore.Clear();
-        _nav.Go(new LoginViewModel(_nav, _api.ServerBase, error));
     }
 
     void ResetSearch()

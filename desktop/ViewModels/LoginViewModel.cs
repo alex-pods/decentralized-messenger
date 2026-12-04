@@ -8,8 +8,10 @@ public partial class LoginViewModel : ObservableObject
 {
     static readonly Regex LoginRe = new(@"^[A-Za-z0-9_.\-]{3,16}$", RegexOptions.CultureInvariant);
 
-    private readonly Navigator _nav;
-    private SessionStore.Saved? _saved;
+    private readonly AccountManager _accounts;
+    private readonly ShellViewModel? _returnShell;
+    private StoredAccount? _savedAccount;
+    private SessionStore.Saved? _legacySaved;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ServerAddress))]
     private string _server = "http://127.0.0.1:5080/messenger";
@@ -22,13 +24,32 @@ public partial class LoginViewModel : ObservableObject
     private bool _busy;
     [ObservableProperty] private bool _showConnection;
 
-    public LoginViewModel(Navigator nav, string? server = null, string? error = null, SessionStore.Saved? saved = null)
+    public LoginViewModel(
+        Navigator nav,
+        string? server = null,
+        string? error = null,
+        AccountManager? accounts = null,
+        bool adding = false,
+        ShellViewModel? returnShell = null,
+        string? login = null,
+        StoredAccount? savedAccount = null,
+        SessionStore.Saved? legacySaved = null)
     {
-        _nav = nav;
-        _saved = saved;
+        _accounts = accounts ?? (nav.Accounts ??= new AccountManager(nav));
+        _returnShell = returnShell;
+        _savedAccount = savedAccount;
+        _legacySaved = legacySaved;
+        ShowConnection = error != null && (savedAccount != null || legacySaved != null);
         if (!string.IsNullOrWhiteSpace(server)) Server = server;
+        if (!string.IsNullOrWhiteSpace(login)) Login = login;
+        IsAdding = adding;
         Error = error;
     }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AuthTitle))]
+    [NotifyPropertyChangedFor(nameof(CanCancel))]
+    private bool _isAdding;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AuthTitle))]
@@ -37,14 +58,17 @@ public partial class LoginViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ModeAction))]
     private bool _isRegistration;
 
-    public string AuthTitle => IsRegistration ? "Новый аккаунт" : "Вход";
+    public string AuthTitle => IsRegistration
+        ? IsAdding ? "Регистрация аккаунта" : "Новый аккаунт"
+        : IsAdding ? "Добавить аккаунт" : "Вход";
+    public bool CanCancel => IsAdding || _returnShell is not null;
     public string ServerAddress => Uri.TryCreate(Server.Trim(), UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host)
         ? uri.Authority + (uri.AbsolutePath == "/" ? "" : uri.AbsolutePath.TrimEnd('/'))
         : "Укажите адрес сервера";
     public string AuthAction => Busy ? "Подождите…" : IsRegistration ? "Создать аккаунт" : "Войти";
     public string ModePrompt => IsRegistration ? "Уже есть аккаунт?" : "Нет аккаунта?";
     public string ModeAction => IsRegistration ? "Войти" : "Создать аккаунт";
-    public bool CanRestoreSaved => _saved != null;
+    public bool CanRestoreSaved => _savedAccount is { NeedsLogin: false } || _legacySaved is { Token.Length: > 0 };
 
     [RelayCommand] void SwitchMode() { IsRegistration = !IsRegistration; Error = null; }
     [RelayCommand] Task Submit() => Auth(IsRegistration);
@@ -57,25 +81,35 @@ public partial class LoginViewModel : ObservableObject
 
     [RelayCommand]
     void ToggleConnection() => ShowConnection = !ShowConnection;
+    [RelayCommand]
+    void Cancel() => _accounts.CancelLogin(_returnShell, Server);
 
     [RelayCommand]
     internal async Task RestoreSaved()
     {
-        if (Busy || _saved is not { } saved) return;
+        if (Busy || !CanRestoreSaved) return;
         Busy = true;
         Error = null;
         ConnectionError = null;
         MessengerClient? api = null;
         try
         {
-            api = SessionStore.ConnectSaved(saved, Server);
-            await OpenAccount(api);
+            var saved = _savedAccount;
+            var session = _legacySaved ?? new SessionStore.Saved
+            {
+                Server = saved!.Server, Token = saved.Token, ServerFingerprint = saved.ServerFingerprint
+            };
+            api = SessionStore.ConnectSaved(session, Server);
+            var me = saved == null ? await api.GetMe() : await AccountManager.ReadAccountProfile(api, saved);
+            await _accounts.CompleteLoginAsync(api, me, _returnShell, saved, session.Server);
             api = null;
         }
         catch (ApiException ex) when (ex.Status == 401)
         {
-            SessionStore.Clear();
-            _saved = null;
+            if (_savedAccount is { } expired)
+                _savedAccount = AccountStore.MarkNeedsLogin(expired.Identity) ?? expired with { NeedsLogin = true };
+            else if (_legacySaved != null)
+                _legacySaved.Token = "";
             OnPropertyChanged(nameof(CanRestoreSaved));
             Error = "Сессия завершена. Войдите снова.";
         }
@@ -108,18 +142,40 @@ public partial class LoginViewModel : ObservableObject
             Error = "Пароль — минимум 8 символов";
             return;
         }
+        if (register && _savedAccount != null)
+        {
+            Error = "Откройте «Добавить аккаунт», чтобы зарегистрировать новый аккаунт.";
+            return;
+        }
+        if (register && IsAdding)
+        {
+            try
+            {
+                if (AccountManager.HasReachedAccountLimit(_accounts.Accounts.Count))
+                {
+                    Error = $"Можно добавить не более {AccountStore.MaxAccounts} аккаунтов";
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                Error = "Не удалось проверить список аккаунтов: " + ex.Message;
+                return;
+            }
+        }
 
         Busy = true;
         Error = null;
         MessengerClient? api = null;
         try
         {
-            var expected = _saved == null ? null : SessionStore.GetFingerprint(_saved);
+            var expected = _savedAccount?.ServerFingerprint ?? (_legacySaved == null ? null : SessionStore.GetFingerprint(_legacySaved));
             api = new MessengerClient(Server, expectedFingerprint: expected);
             if (register)
                 await api.Register(login, password);
             await api.Login(login, password);
-            await OpenAccount(api);
+            var me = _savedAccount == null ? await api.GetMe() : await AccountManager.ReadAccountProfile(api, _savedAccount);
+            await _accounts.CompleteLoginAsync(api, me, _returnShell, _savedAccount, _legacySaved?.Server);
             api = null;
         }
         catch (Exception ex)
@@ -132,13 +188,6 @@ public partial class LoginViewModel : ObservableObject
             else Error = Friendly(ex);
         }
         finally { api?.Dispose(); Busy = false; }
-    }
-
-    async Task OpenAccount(MessengerClient api)
-    {
-        var me = await api.GetMe();
-        SessionStore.Save(api);
-        _nav.Go(new ShellViewModel(_nav, api, me, _saved?.Server ?? Server));
     }
 
     partial void OnServerChanged(string value) => ConnectionError = null;

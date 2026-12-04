@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using MessengerDesktop.Views;
 
 namespace MessengerDesktop;
@@ -17,6 +18,7 @@ public partial class App : Application
             {
                 Appearance.ThemeSettings.FilePath = Path.Combine(Preview.OutDir, "test-appearance.json");
                 Settings.AppPreferences.FilePath = Path.Combine(Preview.OutDir, "test-settings.json");
+                AccountStore.FilePath = Path.Combine(Preview.OutDir, "test-accounts.json");
                 LocalPinStore.DirectoryPath = Path.Combine(Preview.OutDir, "test-pins");
                 LocalHistoryStore.DirectoryPath = Path.Combine(Preview.OutDir, "test-history");
                 Appearance.WallpaperSettings.DirectoryPath = Path.Combine(Preview.OutDir, "test-wallpapers");
@@ -27,20 +29,36 @@ public partial class App : Application
             Appearance.WallpaperSettings.Restore();
             var window = new MainWindow();
             var nav = new Navigator(window);
+            nav.Accounts = new AccountManager(nav);
             desktop.MainWindow = window;
-            var saved = Preview.Server == null ? SessionStore.Load() : null;
-            var login = new LoginViewModel(nav, Program.ServerOverride ?? saved?.Server, saved: saved);
-            window.DataContext = login;
+            window.DataContext = new LoginViewModel(nav, Program.ServerOverride, accounts: nav.Accounts);
             if (Preview.Server != null)
                 _ = Preview.Run(window, nav).ContinueWith(t =>
                 {
                     Console.Error.WriteLine("PREVIEW FAIL " + t.Exception);
                     Environment.Exit(1);
                 }, TaskContinuationOptions.OnlyOnFaulted);
-            else if (saved != null)
-                _ = login.RestoreSaved();
+            else
+                _ = RestoreAccountsSafely(nav, Program.ServerOverride);
         }
         base.OnFrameworkInitializationCompleted();
     }
 
+    static async Task RestoreAccountsSafely(Navigator nav, string? serverOverride)
+    {
+        try { await nav.Accounts!.RestoreAsync(serverOverride); }
+        catch (Exception ex)
+        {
+            var error = "Не удалось восстановить аккаунты: " + LoginViewModel.Friendly(ex);
+            try
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                    nav.Go(new LoginViewModel(nav, serverOverride, error, accounts: nav.Accounts)));
+            }
+            catch (Exception navigationError)
+            {
+                Console.Error.WriteLine($"Не удалось открыть форму входа после ошибки восстановления: {navigationError}");
+            }
+        }
+    }
 }

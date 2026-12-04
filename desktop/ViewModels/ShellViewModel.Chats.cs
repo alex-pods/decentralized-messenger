@@ -10,7 +10,7 @@ public partial class ShellViewModel
         ++_openGen;
         CancelHistoryLoad();
         IsOpeningChat = false;
-        if (Overlay == "images") CloseOverlay();
+        if (Overlay is "images" or ImageComposerOverlay) CloseOverlay();
         HasMore = false;
         ClearGroupActivity();
         if (HasWorkspacePage(WorkspacePage.Members)) ResetWorkspace();

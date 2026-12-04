@@ -29,6 +29,7 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(RelayArmed));
         OnPropertyChanged(nameof(ComposerWatermark));
         OnPropertyChanged(nameof(CanToggleRelay));
+        OnPropertyChanged(nameof(CanOpenImageComposer));
     }
 
     [RelayCommand]

@@ -102,7 +102,7 @@ public partial class ShellViewModel
         {
             var cached = await ReadLocalHistory(store => store.ReadMessages(chatId, limit, beforeSequence));
             ct.ThrowIfCancellationRequested();
-            if (cached == null) throw;
+            if (cached == null || (beforeSequence.HasValue && cached.Count == 0)) throw;
             if (SelectedChat?.Id == chatId) Error = "Нет соединения. Показана история с устройства.";
             return cached;
         }

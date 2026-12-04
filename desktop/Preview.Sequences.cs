@@ -77,7 +77,8 @@ public static partial class Preview
         await Until(() => vm.Messages.Count == 50 && vm.PinList.Any(pin => pin.Local && pin.Sequence == 1),
             "Legacy local pin lost its sequence after reopening the chat");
         await OnUiAsync(() => vm.JumpToReply(replyTarget));
-        await Until(() => vm.SelectedMessage?.Id == replyTarget, "Reply jump did not load older sequence pages");
+        await Until(() => vm.SelectedMessage?.Id == replyTarget,
+            $"Reply jump did not load older sequence pages ({vm.Error ?? "no API error"})");
         Expect(vm.Messages.Select(m => m.Sequence).SequenceEqual(vm.Messages.Select(m => m.Sequence).Order()),
             "Older pages broke sequence order");
         Expect(vm.Messages.Select(m => m.Id).Distinct().Count() == vm.Messages.Count,

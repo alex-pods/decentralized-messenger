@@ -159,6 +159,16 @@ public static partial class Preview
         await api.DeleteMessage(messageId, true);
         await Until(() => vm.Overlay == "" && vm.ImagePreviews.Count == 0);
         Console.WriteLine("PASS images: missing file and deletion while sheet is open");
+
+        vm.Draft = "Проверка отправки фото";
+        vm.OpenImageComposerCommand.Execute(null);
+        var composer = vm.ImageComposer ?? throw new Exception("Image composer did not open");
+        await composer.AddPastedImage(landscape);
+        Expect(composer.CanSend && composer.Images.Count == 1, "Pasted image did not enter the composer");
+        await vm.SendImagesCommand.ExecuteAsync(null);
+        await Until(() => vm.Overlay == "" && vm.Messages.Any(item => item.Text == "Проверка отправки фото" && item.Images.Count == 1));
+        Expect(vm.Draft.Length == 0, "Sent photo did not clear the draft");
+        Console.WriteLine("PASS photo composer: paste, send, close, caption and timeline attachment");
         window.Close();
     }
 }

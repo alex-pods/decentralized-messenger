@@ -79,6 +79,12 @@ internal static class RelayChecks
         await Error(() => sender.EditMessage(id, "Not a stored message"), 404, "not_found");
 
         var next = await sender.SendMessage(chat, "Stored after relay");
+        (string FileName, string ContentType, byte[] Bytes)[] upload = [("fixture.png", "image/png", [1, 2, 3])];
+        var batches = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => sender.UploadImages(next, upload)));
+        var attachmentId = batches[0].Single().Id;
+        Expect(batches.All(batch => batch.Single().Id == attachmentId), "Concurrent upload duplicated the attachment batch");
+        Expect((await recipient.GetAttachment(attachmentId)).SequenceEqual(upload[0].Bytes), "Uploaded bytes could not be downloaded");
+        Console.WriteLine("PASS images API: repeated multipart upload returns the same attachment");
         var history = await recipient.GetMessages(chat);
         Expect(history.Select(item => item.Id).SequenceEqual([previous, next]) && history[^1].Sequence > receipt.Sequence &&
             (await recipient.GetMessages(chat, afterSequence: receipt.Sequence)).Single().Id == next,

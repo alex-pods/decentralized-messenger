@@ -299,10 +299,16 @@
               </Grid>
             </Border>
             <TextBlock Text="{Binding DraftLengthHint}" IsVisible="{Binding HasDraftLengthHint}" Classes="caption" HorizontalAlignment="Right"/>
-            <Border x:Name="ConversationComposer" Classes="composer">
-              <Grid ColumnDefinitions="*,Auto,Auto">
-                <TextBox x:Name="ComposerInput" Classes="bare" Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="200" Watermark="{Binding ComposerWatermark}" AutomationProperties.Name="Сообщение"/>
-                <Button Grid.Column="1" Classes="icon" VerticalAlignment="Bottom" Margin="4,0,0,0"
+            <Border x:Name="ConversationComposer" Classes="composer" DragDrop.AllowDrop="True"
+                    DragDrop.DragOver="OnComposerDragOver" DragDrop.Drop="OnComposerDrop">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                <Button x:Name="AttachImagesButton" Classes="icon" Width="36" Height="36" VerticalAlignment="Bottom"
+                        ToolTip.Tip="Прикрепить фото" AutomationProperties.Name="Прикрепить фото"
+                        Command="{Binding OpenImageComposerCommand}" IsEnabled="{Binding CanOpenImageComposer}">
+                  <local:Glyph Data="{StaticResource IcPaperclip}" Width="19" Height="19"/>
+                </Button>
+                <TextBox x:Name="ComposerInput" Grid.Column="1" Classes="bare" Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="200" Watermark="{Binding ComposerWatermark}" AutomationProperties.Name="Сообщение"/>
+                <Button Grid.Column="2" Classes="icon" VerticalAlignment="Bottom" Margin="4,0,0,0"
                         IsVisible="{Binding RelayAvailable}" IsEnabled="{Binding CanToggleRelay}"
                         ToolTip.Tip="Отправка без хранения на сервере" AutomationProperties.Name="Переключить отправку без хранения"
                         Command="{Binding ToggleRelayCommand}">
@@ -311,7 +317,7 @@
                     <local:Glyph Data="{StaticResource IcZap}" Width="17" Height="17" IsVisible="{Binding RelayArmed}" Foreground="{DynamicResource AccentBrush}"/>
                   </Panel>
                 </Button>
-                <Button x:Name="SendButton" Grid.Column="2" Classes="send" VerticalAlignment="Bottom" Margin="4,0,0,0" AutomationProperties.Name="Отправить" Command="{Binding SendCommand}" IsEnabled="{Binding CanSendDraft}">
+                <Button x:Name="SendButton" Grid.Column="3" Classes="send" VerticalAlignment="Bottom" Margin="4,0,0,0" AutomationProperties.Name="Отправить" Command="{Binding SendCommand}" IsEnabled="{Binding CanSendDraft}">
                   <local:Glyph Data="{StaticResource IcSend}" Width="18" Height="18" StrokeWidth="2.2"/>
                 </Button>
               </Grid>
@@ -380,6 +386,8 @@
               </Panel>
             </ScrollViewer>
             <views:ForwardPicker x:Name="ForwardPanel" IsVisible="{Binding Overlay, Converter={StaticResource Eq}, ConverterParameter=forward}"/>
+            <screens:ImageComposerView x:Name="PhotoComposerPanel"
+                                      IsVisible="{Binding Overlay, Converter={StaticResource Eq}, ConverterParameter=image-composer}"/>
           </Panel>
         </DockPanel>
       </Border>

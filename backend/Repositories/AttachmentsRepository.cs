@@ -9,7 +9,7 @@ public interface IAttachmentsRepository
 {
     Task<List<Attachment>> GetByMessageIds(IReadOnlyCollection<string> messageIds);
     Task<Attachment?> GetById(long id);
-    Task InsertMany(IReadOnlyCollection<Attachment> attachments);
+    Task<bool> InsertMany(IReadOnlyCollection<Attachment> attachments, string? singleBatchMessageId = null);
 }
 
 public sealed class AttachmentsRepository(DbConnectionFactory db) : IAttachmentsRepository
@@ -38,10 +38,14 @@ public sealed class AttachmentsRepository(DbConnectionFactory db) : IAttachments
             """, new { id });
     }
 
-    public async Task InsertMany(IReadOnlyCollection<Attachment> attachments)
+    public async Task<bool> InsertMany(IReadOnlyCollection<Attachment> attachments, string? singleBatchMessageId = null)
     {
         using var connection = db.Open();
         using var transaction = connection.BeginTransaction();
+        if (singleBatchMessageId != null && await connection.ExecuteScalarAsync<int>(
+                "SELECT EXISTS(SELECT 1 FROM attachments WHERE message_id = @id)",
+                new { id = singleBatchMessageId }, transaction) != 0)
+            return false;
         foreach (var attachment in attachments)
         {
             var inserted = await connection.ExecuteAsync(
@@ -63,5 +67,6 @@ public sealed class AttachmentsRepository(DbConnectionFactory db) : IAttachments
             }
         }
         transaction.Commit();
+        return true;
     }
 }

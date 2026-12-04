@@ -147,6 +147,13 @@ python tools/migrate-legacy-pins.py --db ../backup.db --legacy-address https://o
 
 ## Проверка и запуск
 
+В интеграционной ветке автоподгрузка и переходы по истории используют общий
+путь загрузки по `sequence`. Сохранённые аккаунты привязаны к отпечатку сервера;
+при первом запуске клиент может перенести прежнюю сессию. Файл аккаунтов
+зашифрован отдельным локальным ключом с той же защитой ОС, что и у локальной
+истории. Фото загружаются к строковому ID сообщения. Запрос Desktop с
+`single_batch=true` возвращает уже сохранённые вложения при повторе пакета.
+
 Перед первым запуском обновлённого сервера сохраните резервную копию БД.
 Для живой SQLite используйте backup API или остановите сервер перед копированием.
 Обновлённый клиент запускайте вместе с обновлённым сервером: форматы ID REST и
@@ -158,6 +165,9 @@ WebSocket изменились.
 python tests/message_sequence.py --ui --migration-source путь-к-копии.db --out ../sequence-check
 python tests/legacy_pins_migration.py --migration-source путь-к-копии.db
 dotnet run --project tests/ServerIdentityChecks -c Release
+dotnet run --project tests/DesktopHistoryChecks -c Release
+dotnet run --project desktop -c Release -- --check-accounts
+python tests/desktop_preview.py --images-only --out ../images-check
 ```
 
 Папка результатов должна быть новой. Исходная БД открывается только для чтения;

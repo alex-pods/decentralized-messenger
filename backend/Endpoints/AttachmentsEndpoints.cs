@@ -9,7 +9,7 @@ public static class AttachmentsEndpoints
     public static void MapAttachmentsEndpoints(this WebApplication app)
     {
         app.MapPost("/messages/{message_id}/attachments",
-            async (string message_id, HttpContext context, IAttachmentsService service) =>
+            async (string message_id, HttpContext context, IAttachmentsService service, bool? single_batch) =>
             {
                 IFormCollection form;
                 try
@@ -22,7 +22,7 @@ public static class AttachmentsEndpoints
                 }
                 var files = form.Files.Where(file => file.Name == "file").ToList();
                 var response = await service.Upload(message_id, CurrentUser.GetId(context), files,
-                    context.RequestAborted);
+                    context.RequestAborted, singleBatch: single_batch == true);
                 return Results.Json(response, statusCode: StatusCodes.Status201Created);
             })
             .WithName("UploadMessageAttachments")

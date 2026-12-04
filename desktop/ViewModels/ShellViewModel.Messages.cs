@@ -326,6 +326,8 @@ public partial class ShellViewModel
             {
                 var fresh = MessageMapper.ToItem(m, _me.Id, NameOf);
                 existing.Text = fresh.Text;
+                if (m.Attachments != null || fresh.IsDeleted || fresh.IsNotStored)
+                    existing.Images = fresh.Images;
                 existing.Meta = fresh.Meta;
                 existing.Forwarded = fresh.Forwarded;
                 existing.ForwardedTip = fresh.ForwardedTip;
@@ -467,7 +469,7 @@ public partial class ShellViewModel
 
     async Task JumpToMessage(ChatItem chat, string messageId, bool cyclePin)
     {
-        if (_closed || IsOpeningChat || SelectedChat?.Id != chat.Id) return;
+        if (_closed || SelectedChat?.Id != chat.Id || (IsOpeningChat && Messages.Count == 0)) return;
         CancelHistoryLoad();
         var gen = _openGen;
         var jump = ++_pinJump;

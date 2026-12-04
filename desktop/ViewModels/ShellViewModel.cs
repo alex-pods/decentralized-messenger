@@ -52,6 +52,7 @@ public partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSendDraft))]
     [NotifyPropertyChangedFor(nameof(CanToggleRelay))]
+    [NotifyPropertyChangedFor(nameof(CanOpenImageComposer))]
     private bool _busy;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSendDraft))]
@@ -88,6 +89,7 @@ public partial class ShellViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsGroup))]
     [NotifyPropertyChangedFor(nameof(HasChat))]
     [NotifyPropertyChangedFor(nameof(CanSendDraft))]
+    [NotifyPropertyChangedFor(nameof(CanOpenImageComposer))]
     [NotifyPropertyChangedFor(nameof(ChatTitle))]
     [NotifyPropertyChangedFor(nameof(WorkspaceTitle))]
     [NotifyPropertyChangedFor(nameof(CanManagePins))]
@@ -122,6 +124,7 @@ public partial class ShellViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ComposeDetail))]
     [NotifyPropertyChangedFor(nameof(HasComposeHint))]
     [NotifyPropertyChangedFor(nameof(CanToggleRelay))]
+    [NotifyPropertyChangedFor(nameof(CanOpenImageComposer))]
     private MessageItem? _editing;
 
     [ObservableProperty]
@@ -136,6 +139,7 @@ public partial class ShellViewModel : ObservableObject
     partial void OnOverlayChanged(string value)
     {
         if (value != "images") ClearImagePreviews();
+        if (value != ImageComposerOverlay) CloseImageComposer();
         ForwardSource = value == "forward" && CanForward ? SelectedMessage : null;
     }
 
@@ -158,13 +162,14 @@ public partial class ShellViewModel : ObservableObject
     public string ChatTitle => SelectedChat?.Title ?? "";
     public bool OverlayOpen => Overlay.Length > 0;
     public bool IsOpeningDirectChat => Overlay == "direct";
-    public bool HasDedicatedOverlayLayout => Overlay == "forward";
+    public bool HasDedicatedOverlayLayout => Overlay is "forward" or ImageComposerOverlay;
     public string OverlayTitle => Overlay switch
     {
         "direct" => "Новый личный чат",
         "group" => "Новая группа",
         "forward" => "Переслать сообщение",
         "images" => "Картинки в сообщении",
+        ImageComposerOverlay => "Прикрепить фото",
         _ => ""
     };
     public bool HasMessageActions => SelectedMessage != null;
@@ -255,6 +260,9 @@ public partial class ShellViewModel : ObservableObject
         ClearImagePreviews();
         CancelHistoryLoad();
         _live.SessionRevoked -= _sessionRevokedHandler;
+        CloseImageComposer();
+        foreach (var composer in _pendingImageSends.Values) composer.Dispose();
+        _pendingImageSends.Clear();
         _live.Dispose();
         _api.AntispamChanged -= OnAntispamChanged;
         _api.RelayCapabilityChanged -= OnRelayCapabilityChanged;

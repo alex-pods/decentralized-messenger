@@ -233,9 +233,12 @@ def main():
                 assert request(f'/chats/{direct}/messages', bob)[-1]['sequence'] == 26
                 print('PASS reads/pins/replies/edit/forward/delete: order independent of ID, no sequence reuse', flush=True)
                 if args.ui:
+                    spare, spare_id = user('seqspare')
                     fixture = temp / 'fixture.json'
                     fixture.write_text(json.dumps({'token': alice, 'bob_token': bob, 'chat_id': direct, 'other_chat_id': other,
-                                                   'reply_target': third, 'old_pin': history[0]['id']}), encoding='utf-8')
+                                                   'reply_target': third, 'old_pin': history[0]['id'],
+                                                   'spare_token': spare, 'spare_id': spare_id,
+                                                   'fixture_password': 'sequence-check-password'}), encoding='utf-8')
                     ui_env = {**env, 'MESSENGER_SEQUENCE_FIXTURE': str(fixture)}
                     subprocess.run(['dotnet', str(temp / 'desktop/MessengerDesktop.dll'), '--preview-sequences', base, str(output)],
                                    cwd=temp, env=ui_env, stdout=log, stderr=log, check=True, timeout=120)

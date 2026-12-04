@@ -4,6 +4,7 @@ namespace MessengerDesktop;
 
 public sealed class AccountManager
 {
+    const string SessionExpired = "Сессия завершена. Войдите снова.";
     readonly Navigator _nav;
     readonly object _operationGate = new();
     CancellationTokenSource? _operation;
@@ -41,6 +42,7 @@ public sealed class AccountManager
     public void Reauthenticate(StoredAccount account, ShellViewModel? returnShell, string? error = null)
     {
         CancelOperation();
+        if (account.NeedsLogin) error = JoinWarnings(SessionExpired, error);
         _nav.Go(new LoginViewModel(_nav, account.Server, error, this, adding: false, returnShell, account.Tag, savedAccount: account));
     }
 
@@ -404,7 +406,7 @@ public sealed class AccountManager
         if (next is not null)
             await SwitchAfterClosing(next, JoinWarnings(storeWarning, SessionRevokedMessage(shell.UserTag)));
         else
-            await ShowLogin(account, null, JoinWarnings(storeWarning, "Сессия завершена. Войдите снова."));
+            await ShowLogin(account, null, JoinWarnings(storeWarning, SessionExpired));
     }
 
     internal static string SessionRevokedMessage(string tag) =>

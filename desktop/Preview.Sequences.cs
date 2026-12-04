@@ -54,9 +54,7 @@ public static partial class Preview
 
         await Until(() => vm.Status == "онлайн", "WebSocket did not connect");
         var expectedCount = vm.Messages.Count + 55;
-        const System.Reflection.BindingFlags privateField = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        var live = (LiveConnection)typeof(ShellViewModel).GetField("_live", privateField)!.GetValue(vm)!;
-        ((System.Net.WebSockets.ClientWebSocket)typeof(LiveConnection).GetField("_ws", privateField)!.GetValue(live)!).Abort();
+        AbortSocket(vm);
         await Until(() => vm.Status == "переподключение…", "WebSocket disconnect was not observed");
         var edited = vm.Messages.LastOrDefault(m => m.Mine && m.Text == "Sent through sequence-aware composer")!.Id;
         await api.EditMessage(edited, "Edited during disconnect");
@@ -97,22 +95,42 @@ public static partial class Preview
         Console.WriteLine("PASS sequence UI: legacy local pins, multi-page reply jump, forwarding and chat activity order");
 
         await AuditRelay(window, vm, api, bob, chatId, otherId);
+        await AuditPhotoDelivery(window, vm, bob, transport, chatId);
         transport.Offline = true;
+        AbortSocket(vm);
+        await Until(() => vm.Status == "переподключение…", "Offline WebSocket disconnect was not observed");
         vm.SelectedChat = vm.Chats.Single(c => c.Id == otherId);
         vm.SelectedChat = vm.Chats.Single(c => c.Id == chatId);
-        await Until(() => vm.Messages.Count == 50 && vm.Messages[^1].Text == "Older history check 54" &&
+        await Until(() => vm.Messages.Count == 50 && vm.Messages[^1].Text == IntegrationPhotoCaption &&
             vm.Error?.Contains("история с устройства") == true, "Offline history did not load from disk");
         await OnUiAsync(() => vm.JumpToReply(replyTarget));
         await Until(() => vm.SelectedMessage?.Id == replyTarget, "Offline reply jump did not page through saved history");
         Expect(vm.PinList.Any(pin => pin.Local && pin.MessageId == oldPin), "Offline personal pin was missing");
+        await Shot(window, "integration-offline-history");
+        const string missedWhileOffline = "Сообщение, пропущенное без сети";
+        var missed = await bob.SendMessage(chatId, missedWhileOffline);
+        Expect(vm.Messages.All(message => message.Id != missed), "Offline client saw a message from the server");
         transport.Offline = false;
-        transport.DeniedChat = chatId;
+        await Until(() => vm.Status == "онлайн" && vm.Error == null && vm.Messages.Any(message => message.Id == missed),
+            "Reconnecting did not restore the missed message and clear the offline notice");
+        transport.DeniedChat = otherId;
         vm.SelectedChat = vm.Chats.Single(c => c.Id == otherId);
-        vm.SelectedChat = vm.Chats.Single(c => c.Id == chatId);
-        await Until(() => vm.Chats.All(c => c.Id != chatId) && vm.SelectedChat == null && vm.Messages.Count == 0,
+        await Until(() => vm.Chats.All(c => c.Id != otherId) && vm.SelectedChat == null && vm.Messages.Count == 0,
             "The client fell back to cache for a denied chat");
-        Console.WriteLine("PASS local history UI: offline reopen, cached reply jump and pins, access denied clears the chat");
+        transport.DeniedChat = null;
+        vm.SelectedChat = vm.Chats.Single(c => c.Id == chatId);
+        await Until(() => vm.Messages.LastOrDefault()?.Text == missedWhileOffline && vm.Error == null,
+            "Going online did not restore the recent history");
+        Console.WriteLine("PASS local history UI: offline reopen, cached reply jump and pins, access denied and online recovery");
+        await AuditAccountSwitch(window, vm, api, me, data, chatId, oldPin);
         window.Close();
+    }
+
+    static void AbortSocket(ShellViewModel vm)
+    {
+        const System.Reflection.BindingFlags privateField = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var live = (LiveConnection)typeof(ShellViewModel).GetField("_live", privateField)!.GetValue(vm)!;
+        ((System.Net.WebSockets.ClientWebSocket)typeof(LiveConnection).GetField("_ws", privateField)!.GetValue(live)!).Abort();
     }
 
     private static async Task AuditRelay(Window window, ShellViewModel vm, MessengerClient api, MessengerClient bob,
@@ -183,13 +201,22 @@ public static partial class Preview
     {
         internal volatile bool Offline;
         internal volatile string? DeniedChat;
+        internal volatile bool DropUploadResponse;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             if (Offline) throw new HttpRequestException("Sequence test transport is offline");
             if (DeniedChat is { } chat && request.RequestUri!.AbsolutePath.Contains("/chats/" + chat + "/", StringComparison.Ordinal))
-                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
-            return base.SendAsync(request, ct);
+                return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+            var response = await base.SendAsync(request, ct);
+            if (DropUploadResponse && request.Method == HttpMethod.Post &&
+                request.RequestUri!.AbsolutePath.EndsWith("/attachments", StringComparison.Ordinal))
+            {
+                DropUploadResponse = false;
+                using (response) response.EnsureSuccessStatusCode();
+                throw new HttpRequestException("Test transport dropped the successful upload response");
+            }
+            return response;
         }
     }
 }

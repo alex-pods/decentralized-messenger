@@ -59,9 +59,11 @@ public partial class ShellViewModel
             if (firstAttempt && attempt.MessageId == null &&
                 ex is ApiException { Status: >= 400 and < 500 and not 408, Code: not "antispam_required" })
                 composer.Attempt = null;
-            composer.Error = attempt.MessageId != null && composer.Attempt != null
-                ? $"Сообщение создано. Не удалось подтвердить отправку фото. {Friendly(ex)}"
-                : Friendly(ex);
+            composer.Error = attempt.MessageId == null ? Friendly(ex) : ex switch
+            {
+                HttpRequestException or TaskCanceledException => "Не удалось подтвердить отправку фото.",
+                _ => $"Фото не подтверждено. {Friendly(ex)}"
+            };
 
             if (ReferenceEquals(ImageComposer, composer) && ex is ApiException { Code: "antispam_required" })
                 CloseOverlay();

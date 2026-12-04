@@ -4,7 +4,8 @@
   <Grid RowDefinitions="*,Auto,Auto">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <StackPanel Spacing="12">
-        <Border Background="{DynamicResource FieldFill}" CornerRadius="10" Padding="12">
+        <Border Background="{DynamicResource FieldFill}" CornerRadius="10" Padding="12"
+                IsVisible="{Binding ImageComposer.CanEdit}">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel VerticalAlignment="Center" Spacing="4" Margin="0,0,10,0">
               <TextBlock Text="{Binding ImageComposer.SelectionCount}" FontWeight="SemiBold"
@@ -37,7 +38,7 @@
                                      HorizontalAlignment="Right" VerticalAlignment="Top" ToolTip.Tip="Убрать фото"
                                      AutomationProperties.Name="{Binding Name, StringFormat='Убрать {0}'}"
                                      Command="{Binding DataContext.ImageComposer.RemoveImageCommand, ElementName=ImageComposerRoot}"
-                                     CommandParameter="{Binding}" IsEnabled="{Binding DataContext.ImageComposer.CanEdit, ElementName=ImageComposerRoot}"/>
+                                     CommandParameter="{Binding}" IsVisible="{Binding DataContext.ImageComposer.CanEdit, ElementName=ImageComposerRoot}"/>
                 <TextBlock Grid.Row="1" Text="{Binding Name}" Classes="caption" TextTrimming="CharacterEllipsis" Margin="0,5,0,0"
                            ToolTip.Tip="{Binding Name}"/>
               </Grid>

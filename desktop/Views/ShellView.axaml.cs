@@ -336,8 +336,9 @@ public partial class ShellView : UserControl
             _restoringHistory || _scrolling) return;
         if (e.OffsetDelta.Y != 0 && e.ExtentDelta.Y == 0 && e.ViewportDelta.Y == 0)
             _followLatest = IsNearBottom();
-        if ((e.ViewportDelta.Y != 0 || e.ExtentDelta.Y > 0) &&
-            _followLatest && _vm?.IsRevealingMessage != true)
+        // A pin jump adjusts _followLatest from the resulting viewport in ScrollTo.
+        // The pin strip's debounce must not block layout changes after the reader scrolls back down.
+        if ((e.ViewportDelta.Y != 0 || e.ExtentDelta.Y > 0) && _followLatest)
             Scroll(force: false);
         Dispatcher.UIThread.Post(SyncPinFromViewport, DispatcherPriority.Background);
         QueueHistoryCheck();
@@ -381,7 +382,7 @@ public partial class ShellView : UserControl
             if (vm == null || !ReferenceEquals(vm, _vm) || chatId == null ||
                 vm.SelectedChat?.Id != chatId || generation != _viewportGeneration ||
                 _visiblePage != null || vm.Timeline.Count == 0 || _restoringHistory ||
-                (!force && (!_followLatest || vm.IsRevealingMessage))) return;
+                (!force && !_followLatest)) return;
             _scrolling = true;
             try
             {

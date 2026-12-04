@@ -39,7 +39,7 @@ public partial class LoginViewModel : ObservableObject
         _returnShell = returnShell;
         _savedAccount = savedAccount;
         _legacySaved = legacySaved;
-        ShowConnection = error != null && (savedAccount != null || legacySaved != null);
+        ShowConnection = error != null && (savedAccount is { NeedsLogin: false } || legacySaved != null);
         if (!string.IsNullOrWhiteSpace(server)) Server = server;
         if (!string.IsNullOrWhiteSpace(login)) Login = login;
         IsAdding = adding;
@@ -58,10 +58,11 @@ public partial class LoginViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ModeAction))]
     private bool _isRegistration;
 
-    public string AuthTitle => IsRegistration
+    public string AuthTitle => _savedAccount != null ? "Повторный вход" : IsRegistration
         ? IsAdding ? "Регистрация аккаунта" : "Новый аккаунт"
         : IsAdding ? "Добавить аккаунт" : "Вход";
     public bool CanCancel => IsAdding || _returnShell is not null;
+    public bool CanSwitchMode => _savedAccount == null;
     public string ServerAddress => Uri.TryCreate(Server.Trim(), UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host)
         ? uri.Authority + (uri.AbsolutePath == "/" ? "" : uri.AbsolutePath.TrimEnd('/'))
         : "Укажите адрес сервера";
@@ -70,7 +71,8 @@ public partial class LoginViewModel : ObservableObject
     public string ModeAction => IsRegistration ? "Войти" : "Создать аккаунт";
     public bool CanRestoreSaved => _savedAccount is { NeedsLogin: false } || _legacySaved is { Token.Length: > 0 };
 
-    [RelayCommand] void SwitchMode() { IsRegistration = !IsRegistration; Error = null; }
+    [RelayCommand(CanExecute = nameof(CanSwitchMode))]
+    void SwitchMode() { IsRegistration = !IsRegistration; Error = null; }
     [RelayCommand] Task Submit() => Auth(IsRegistration);
 
     [RelayCommand]

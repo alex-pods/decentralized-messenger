@@ -1,17 +1,39 @@
 <UserControl xmlns:appearance="using:MessengerDesktop.Appearance" xmlns:screens="using:MessengerDesktop.Views" xmlns:views="using:MessengerDesktop.Views.Dialogs" xmlns:local="using:MessengerDesktop" xmlns:conv="using:Avalonia.Data.Converters" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="MessengerDesktop.Views.ShellView" x:Name="Root" KeyDown="OnShellKeyDown">
   <Panel>
+    <DockPanel>
+    <Border DockPanel.Dock="Bottom" x:Name="ShellErrorBanner" Classes="inlineError">
+      <Border.IsVisible>
+        <MultiBinding Converter="{x:Static BoolConverters.And}">
+          <Binding Path="Error" Converter="{x:Static conv:StringConverters.IsNotNullOrEmpty}"/>
+          <Binding Path="!OverlayOpen"/>
+        </MultiBinding>
+      </Border.IsVisible>
+      <Grid ColumnDefinitions="Auto,*,Auto" MaxWidth="720">
+        <local:Glyph Data="{StaticResource IcInfo}" Width="16" Height="16" VerticalAlignment="Center"
+                     Foreground="{DynamicResource DangerBrush}" Margin="0,0,10,0"/>
+        <ScrollViewer Grid.Column="1" Classes="dialogScroll" AllowAutoHide="False"
+                      MaxHeight="86" HorizontalScrollBarVisibility="Disabled">
+          <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" Margin="0,4"/>
+        </ScrollViewer>
+        <local:DismissButton Grid.Column="2" Classes="compact" Margin="8,0,0,0" VerticalAlignment="Center"
+                            AutomationProperties.Name="Закрыть ошибку" Command="{Binding DismissErrorCommand}"/>
+      </Grid>
+    </Border>
     <Grid x:Name="ShellGrid" Classes="shell" IsEnabled="{Binding !OverlayOpen}" ColumnDefinitions="300,*">
       <Border Classes="sidebar" Grid.Column="0" x:Name="ChatSidebar">
         <DockPanel>
-          <StackPanel DockPanel.Dock="Top" Margin="16,12,16,8" Spacing="9">
+          <StackPanel DockPanel.Dock="Top" Margin="18,16,18,11" Spacing="13">
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="Чаты" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
-              <Button x:Name="NewConversationButton" Grid.Column="1" Classes="icon" Click="OnNewConversation"
+              <TextBlock Text="Чаты" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              <Button x:Name="NewConversationButton" Grid.Column="1" Classes="writeChat" Click="OnNewConversation"
                       ToolTip.Tip="Новый чат" AutomationProperties.Name="Новый чат">
-                <local:Glyph Data="{StaticResource IcCompose}"/>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <local:Glyph Data="{StaticResource IcCompose}" Width="16" Height="16" VerticalAlignment="Center"/>
+                  <TextBlock Text="Написать" FontSize="13" FontWeight="Medium"/>
+                </StackPanel>
               </Button>
             </Grid>
-            <TextBox x:Name="ChatSearch" Classes="search" TextChanged="OnChatFilterChanged" KeyDown="OnChatSearchKeyDown" Watermark="Чаты и @теги" AutomationProperties.Name="Поиск чатов и пользователей по тегу">
+            <TextBox x:Name="ChatSearch" Classes="search chatSearch" TextChanged="OnChatFilterChanged" Watermark="Чаты и @теги" AutomationProperties.Name="Поиск чатов и пользователей по тегу">
               <TextBox.InnerLeftContent><local:Glyph Data="{StaticResource IcSearch}" Width="16" Height="16" Margin="12,0,0,0" Foreground="{DynamicResource LabelBrush}"/></TextBox.InnerLeftContent>
               <TextBox.InnerRightContent>
                 <local:DismissButton x:Name="ClearChatSearch" Classes="compact" IsVisible="False"
@@ -19,8 +41,8 @@
               </TextBox.InnerRightContent>
             </TextBox>
           </StackPanel>
-          <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="4">
-            <Grid ColumnDefinitions="*,Auto" Margin="4,2">
+          <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource ChatDividerBrush}" BorderThickness="0,1,0,0" Padding="8,4">
+            <Grid ColumnDefinitions="*,Auto">
             <Button Classes="account" Command="{Binding ShowProfileCommand}" HorizontalContentAlignment="Stretch" ToolTip.Tip="Мой профиль">
               <Grid ColumnDefinitions="Auto,*">
                 <Border Classes="avatar" Width="36" Height="36" Background="{Binding CurrentUserId, Converter={StaticResource AvatarBrush}}">
@@ -35,26 +57,38 @@
                 </StackPanel>
               </Grid>
             </Button>
-            <Button x:Name="OpenSettings" Grid.Column="1" Classes="icon" Click="OnSettingsClick" Margin="12,0,4,0" VerticalAlignment="Center" ToolTip.Tip="Настройки" AutomationProperties.Name="Настройки"><local:Glyph Data="{StaticResource IcSettings}"/></Button>
+            <Button x:Name="OpenSettings" Grid.Column="1" Classes="icon" Click="OnSettingsClick" Margin="14,0,0,0" VerticalAlignment="Center" ToolTip.Tip="Настройки" AutomationProperties.Name="Настройки"><local:Glyph Data="{StaticResource IcSettings}" Width="18" Height="18"/></Button>
             </Grid>
           </Border>
-          <TextBlock x:Name="ChatEmpty" DockPanel.Dock="Top" IsVisible="False" Text="Здесь появятся ваши разговоры" Classes="secondary" Margin="24,8" TextWrapping="Wrap"/>
+          <Button x:Name="SecretChatsLink" DockPanel.Dock="Top" IsVisible="{Binding HasSecretChats}"
+                  Classes="workspaceRow" Margin="9,0,9,5" Command="{Binding ShowSecretChatsCommand}"
+                  AutomationProperties.Name="Секретные чаты">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <local:Glyph Data="{StaticResource IcShield}" Width="16" Height="16" Foreground="{DynamicResource AccentBrush}"/>
+              <TextBlock Text="Секретные чаты" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <StackPanel x:Name="ChatListNotice" DockPanel.Dock="Top" IsVisible="False" Margin="20,6" Spacing="6">
+            <TextBlock x:Name="ChatEmpty" Classes="secondary" TextWrapping="Wrap"/>
+            <Button x:Name="RetryChatList" Classes="secondaryAction" Content="Повторить"
+                    HorizontalAlignment="Left" Command="{Binding ReloadChatsCommand}"/>
+          </StackPanel>
           <Panel>
           <ListBox Classes="sidebar"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.AllowAutoHide="False" x:Name="ChatList">
             <ListBox.ItemTemplate>
               <DataTemplate>
-                <Grid ColumnDefinitions="Auto,*" MinHeight="42" ClipToBounds="True">
-                  <Border Classes="avatar" Classes.groupAvatar="{Binding IsGroup}" Width="38" Height="38" VerticalAlignment="Center" ClipToBounds="True" Background="{Binding AvatarColorKey, Converter={StaticResource AvatarBrush}}">
+                <Grid ColumnDefinitions="Auto,*" MinHeight="45" ClipToBounds="True">
+                  <Border Classes="avatar" Classes.groupAvatar="{Binding IsGroup}" Width="40" Height="40" VerticalAlignment="Center" ClipToBounds="True" Background="{Binding AvatarColorKey, Converter={StaticResource AvatarBrush}}">
                     <Panel>
                       <Image Source="{Binding Avatar}" Stretch="UniformToFill" IsVisible="{Binding HasAvatar}"/>
                       <TextBlock Classes="avatarText" Text="{Binding Title, Converter={StaticResource Initial}}" IsVisible="{Binding ShowInitial}"/>
                     </Panel>
                   </Border>
-                  <DockPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" LastChildFill="True">
+                  <DockPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center" LastChildFill="True">
                     <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,3">
-                      <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Medium" TextTrimming="CharacterEllipsis" MaxLines="1"/>
-                      <TextBlock Grid.Column="1" Text="{Binding Time}" Classes="caption" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                      <TextBlock Text="{Binding Title}" Classes="chatListTitle" Classes.unreadTitle="{Binding Unread}" FontSize="14" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Time}" Classes="caption" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"/>
                     </Grid>
                     <Grid ColumnDefinitions="Auto,*,Auto" ToolTip.Tip="{Binding PreviewLabel}">
                       <TextBlock Text="{Binding PreviewAuthor, StringFormat='{}{0}:'}" Classes="caption" MaxWidth="80" Margin="0,0,4,0"
@@ -68,7 +102,7 @@
             </ListBox.ItemTemplate>
           </ListBox>
           <ScrollViewer x:Name="SidebarResults" IsVisible="False" HorizontalScrollBarVisibility="Disabled"
-                        VerticalScrollBarVisibility="Auto" KeyDown="OnSearchResultKeyDown">
+                        VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="12,0,12,8">
               <TextBlock x:Name="ChatMatchesHeading" Text="Чаты" Classes="caption" Margin="10,8,10,4"/>
               <ItemsControl x:Name="ChatMatches">
@@ -113,6 +147,8 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <TextBlock x:Name="SearchStatus" Classes="secondary" Margin="10,8,10,8" TextWrapping="Wrap" IsVisible="False"/>
+              <Button x:Name="RetrySearch" Classes="link" Content="Повторить поиск"
+                      IsVisible="False" Click="OnRetryDirectoryLookup" HorizontalAlignment="Left" Margin="10,0"/>
             </StackPanel>
           </ScrollViewer>
           </Panel>
@@ -122,31 +158,39 @@
         <Panel>
         <appearance:WallpaperLayer x:Name="ConversationWallpaper"/>
         <Grid x:Name="ConversationSurface" RowDefinitions="Auto,*,Auto">
-          <Border x:Name="ConversationHeader" IsVisible="{Binding HasChat}" Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1"><Grid x:Name="ConversationHeaderContent" ColumnDefinitions="Auto,*,Auto" MinHeight="58" Margin="14,0" PointerPressed="OnDragAreaPressed">
+          <Border x:Name="ConversationHeader" IsVisible="{Binding HasChat}" Classes="chatHeader"><Grid x:Name="ConversationHeaderContent" ColumnDefinitions="Auto,*,Auto,Auto" MinHeight="60" Margin="16,0" PointerPressed="OnDragAreaPressed">
             <Button x:Name="BackToChats" Classes="icon" Click="OnShowChats" IsVisible="False" ToolTip.Tip="К чатам">
               <local:Glyph Data="{StaticResource IcArrowLeft}"/>
             </Button>
             <Button x:Name="ChatIdentity" Classes="chatIdentity" Cursor="Hand" Grid.Column="1" Click="OnChatInfoClick" IsVisible="{Binding HasChat}"
                     HorizontalAlignment="Left" HorizontalContentAlignment="Stretch" Padding="0,6,8,6" ToolTip.Tip="Открыть профиль или информацию о группе">
               <Grid ColumnDefinitions="Auto,*">
-            <Border Classes="avatar" Classes.groupAvatar="{Binding IsGroup}" Width="40" Height="40" Margin="0,0,12,0" ClipToBounds="True" IsVisible="{Binding HasChat}" Background="{Binding SelectedChat.AvatarColorKey, Converter={StaticResource AvatarBrush}}">
+            <Border Classes="avatar" Classes.groupAvatar="{Binding IsGroup}" Width="36" Height="36" Margin="0,0,11,0" ClipToBounds="True" IsVisible="{Binding HasChat}" Background="{Binding SelectedChat.AvatarColorKey, Converter={StaticResource AvatarBrush}}">
               <Panel>
                 <Image Source="{Binding SelectedChat.Avatar}" Stretch="UniformToFill" IsVisible="{Binding SelectedChat.HasAvatar}"/>
                 <TextBlock Classes="avatarText" Text="{Binding SelectedChat.Title, Converter={StaticResource Initial}}" IsVisible="{Binding SelectedChat.ShowInitial}"/>
               </Panel>
             </Border>
-            <TextBlock Grid.Column="1" Text="{Binding ChatTitle}" FontSize="17" FontWeight="SemiBold"
-                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+              <TextBlock Text="{Binding ChatTitle}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Text="{Binding SelectedChat.Tag, StringFormat='@{0}'}" Classes="caption" TextTrimming="CharacterEllipsis"
+                         IsVisible="{Binding SelectedChat.Tag, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
+            </StackPanel>
               </Grid>
             </Button>
-            <Button Grid.Column="2" Classes="icon" ToolTip.Tip="Действия чата" AutomationProperties.Name="Действия чата" Command="{Binding ShowMembersCommand}" VerticalAlignment="Center" IsVisible="{Binding HasChat}">
+            <Button x:Name="LatestMessages" Grid.Column="2" Classes="icon latestMessages" VerticalAlignment="Center"
+                    Margin="0,0,6,0" IsVisible="False" Click="OnLatestMessagesClick"
+                    ToolTip.Tip="К последним сообщениям" AutomationProperties.Name="К последним сообщениям">
+              <local:Glyph Data="{StaticResource IcChevronDown}" Width="18" Height="18"/>
+            </Button>
+            <Button x:Name="ChatActions" Grid.Column="3" Classes="icon" ToolTip.Tip="Действия чата" AutomationProperties.Name="Действия чата" Click="OnChatMenuClick" VerticalAlignment="Center">
               <local:Glyph Data="{StaticResource IcMore}"/>
             </Button>
           </Grid></Border>
           <Border Grid.Row="1" Classes="screen" Background="Transparent" Margin="0" BorderThickness="0" CornerRadius="0">
             <DockPanel>
-              <Border DockPanel.Dock="Top" Background="{DynamicResource RaisedBrush}" Padding="8,2" BorderThickness="0,0,0,1"
-                      BorderBrush="{DynamicResource SeparatorBrush}" IsVisible="{Binding HasPins}">
+              <Border DockPanel.Dock="Top" Background="{DynamicResource ChatSidebarBrush}" Padding="15,3" BorderThickness="0,0,0,1"
+                      BorderBrush="{DynamicResource ChatDividerBrush}" IsVisible="{Binding HasPins}">
                 <Grid ColumnDefinitions="*,Auto">
                   <Button Classes="toolbar" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                           Command="{Binding ShowPinnedCommand}" Background="Transparent" BorderThickness="0">
@@ -165,7 +209,34 @@
               </Border>
               <Panel>
                 <TextBlock x:Name="EmptyConversation" Text="Выберите чат" Classes="secondary"
-                           HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasChat}"/>
+                           HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False"/>
+                <Border x:Name="ConversationNotice" Classes="conversationNotice" HorizontalAlignment="Center"
+                        VerticalAlignment="Center" Margin="16,8" Padding="12,7" CornerRadius="7">
+                  <Border.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                      <Binding Path="HasChat"/>
+                      <Binding Path="Timeline.Count" Converter="{StaticResource Eq}" ConverterParameter="0"/>
+                    </MultiBinding>
+                  </Border.IsVisible>
+                  <StackPanel Spacing="7">
+                    <TextBlock x:Name="ChatLoading" Text="Загрузка сообщений…" Classes="secondary"
+                               IsVisible="{Binding IsOpeningChat}"/>
+                    <TextBlock x:Name="NoMessages" Text="Сообщений пока нет" Classes="secondary">
+                      <TextBlock.IsVisible>
+                        <MultiBinding Converter="{x:Static BoolConverters.And}">
+                          <Binding Path="!IsOpeningChat"/>
+                          <Binding Path="ConversationLoadError" Converter="{x:Static conv:ObjectConverters.IsNull}"/>
+                        </MultiBinding>
+                      </TextBlock.IsVisible>
+                    </TextBlock>
+                    <StackPanel x:Name="ConversationProblem" Spacing="8"
+                                IsVisible="{Binding ConversationLoadError, Converter={x:Static conv:ObjectConverters.IsNotNull}}">
+                      <TextBlock Text="{Binding ConversationLoadError}" TextWrapping="Wrap" TextAlignment="Center"/>
+                      <Button Classes="secondaryAction" Content="Повторить" Command="{Binding RetryOpenChatCommand}"
+                              HorizontalAlignment="Center"/>
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
                 <ListBox x:Name="Log" Classes="log" VerticalAlignment="Bottom" ItemsSource="{Binding Timeline}"
                          SelectedItem="{Binding SelectedMessage, Mode=OneWay}" SelectionChanged="OnTimelineSelectionChanged" AutoScrollToSelectedItem="False"
                          Background="Transparent" Padding="0,10,0,8" ClipToBounds="True"
@@ -182,7 +253,7 @@
                                 Padding="8,2" Margin="0,7,0,9">
                           <TextBlock Text="{Binding DayLabel}" Classes="caption" FontWeight="Medium"/>
                         </Border>
-                        <Border Classes="historyLabel" CornerRadius="10" Padding="7,3" Margin="0,4" MaxWidth="440">
+                        <Border Classes="historyLabel" CornerRadius="5" Padding="8,3" Margin="0,7" MaxWidth="440">
                           <Grid ColumnDefinitions="Auto,*,Auto">
                             <Button Classes="authorName" Click="OnActivityProfileClick" IsVisible="{Binding HasProfile}"
                                     Cursor="Hand" Padding="0" MaxWidth="138" ToolTip.Tip="{Binding Name}"
@@ -203,7 +274,7 @@
                         <Border Classes="historyLabel" IsVisible="{Binding StartsDay}" CornerRadius="5" Padding="8,2" Margin="0,7,0,9">
                           <TextBlock Text="{Binding DayLabel}" Classes="caption" FontWeight="Medium"/>
                         </Border>
-                        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*,Auto" HorizontalAlignment="{Binding Mine, Converter={StaticResource Align}}" MaxWidth="594" Margin="0,3"
+                        <Grid Grid.Row="1" Classes="messageLine" Classes.startsRun="{Binding StartsRun}" ColumnDefinitions="Auto,Auto,*,Auto" HorizontalAlignment="{Binding Mine, Converter={StaticResource Align}}" MaxWidth="594"
                               Background="Transparent" ToolTip.Tip="{Binding Meta}">
                           <Border Classes="avatar" Width="30" Height="30" VerticalAlignment="Top" Margin="0,2,8,0">
                             <Border.IsVisible><MultiBinding Converter="{x:Static BoolConverters.And}"><Binding Path="!Mine"/><Binding Path="DataContext.IsGroup" ElementName="Root"/></MultiBinding></Border.IsVisible>
@@ -215,7 +286,7 @@
                               </Border>
                             </Button>
                           </Border>
-                          <Border Grid.Column="2" Classes="bubble" Classes.mine="{Binding Mine}" Padding="10,6" MinWidth="82">
+                          <Border Grid.Column="2" Classes="bubble" Classes.mine="{Binding Mine}" Classes.continuation="{Binding !StartsRun}" Padding="10,6" MinWidth="54">
                             <StackPanel Spacing="4" MaxWidth="502">
                               <Button Classes="authorName" Click="OnSenderProfileClick" HorizontalAlignment="Left" Padding="0" MinHeight="20" ToolTip.Tip="Открыть профиль">
                                 <Button.IsVisible><MultiBinding Converter="{x:Static BoolConverters.And}"><Binding Path="!Mine"/><Binding Path="StartsRun"/><Binding Path="DataContext.IsGroup" ElementName="Root"/></MultiBinding></Button.IsVisible>
@@ -269,7 +340,7 @@
               </Panel>
             </DockPanel>
           </Border>
-          <StackPanel Grid.Row="2" Background="Transparent" Margin="14,2,14,12" Spacing="4" IsVisible="{Binding HasChat}">
+          <StackPanel Grid.Row="2" Background="Transparent" Spacing="4" IsVisible="{Binding HasChat}">
             <Border x:Name="AntispamBanner" IsVisible="{Binding AntispamRequired}" Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="10" Padding="16">
               <StackPanel Spacing="10">
                 <TextBlock Text="Подтвердите, что вы человек" FontWeight="SemiBold" TextWrapping="Wrap"/>
@@ -277,7 +348,7 @@
                 <Button x:Name="ConfirmAntispam" Content="Подтвердить" Classes="primary" HorizontalAlignment="Left" IsEnabled="{Binding !AntispamBusy}" Click="OnConfirmAntispam"/>
               </StackPanel>
             </Border>
-            <Border Classes="composeContext" IsVisible="{Binding HasComposeHint}">
+            <Border Classes="composeContext" Margin="13,0" IsVisible="{Binding HasComposeHint}">
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <Panel Width="16" Height="16" Margin="0,0,8,0">
                   <local:Glyph Width="16" Height="16" Data="{StaticResource IcReply}" Foreground="{DynamicResource LabelBrush}"
@@ -298,26 +369,25 @@
                                      ToolTip.Tip="Отменить" AutomationProperties.Name="Отменить" Command="{Binding CancelComposeCommand}"/>
               </Grid>
             </Border>
-            <TextBlock Text="{Binding DraftLengthHint}" IsVisible="{Binding HasDraftLengthHint}" Classes="caption" HorizontalAlignment="Right"/>
+            <Border x:Name="RelayMode" Classes="composeContext" Margin="13,0" IsVisible="{Binding RelayArmed}">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <local:Glyph Data="{StaticResource IcZap}" Width="16" Height="16" Margin="0,0,8,0" Foreground="{DynamicResource AccentBrush}"/>
+                <TextBlock Grid.Column="1" Text="Без хранения на сервере" FontSize="13" FontWeight="Medium" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <local:DismissButton Grid.Column="2" Command="{Binding ToggleRelayCommand}" IsEnabled="{Binding CanToggleRelay}"
+                                     ToolTip.Tip="Вернуться к обычной отправке" AutomationProperties.Name="Вернуться к обычной отправке"/>
+              </Grid>
+            </Border>
+            <TextBlock Text="{Binding DraftLengthHint}" IsVisible="{Binding HasDraftLengthHint}" Classes="caption" Margin="0,0,16,0" HorizontalAlignment="Right"/>
             <Border x:Name="ConversationComposer" Classes="composer" DragDrop.AllowDrop="True"
                     DragDrop.DragOver="OnComposerDragOver" DragDrop.Drop="OnComposerDrop">
-              <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+              <Grid ColumnDefinitions="Auto,*,Auto">
                 <Button x:Name="AttachImagesButton" Classes="icon" Width="36" Height="36" VerticalAlignment="Bottom"
                         ToolTip.Tip="Прикрепить фото" AutomationProperties.Name="Прикрепить фото"
                         Command="{Binding OpenImageComposerCommand}" IsEnabled="{Binding CanOpenImageComposer}">
                   <local:Glyph Data="{StaticResource IcPaperclip}" Width="19" Height="19"/>
                 </Button>
-                <TextBox x:Name="ComposerInput" Grid.Column="1" Classes="bare" Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="200" Watermark="{Binding ComposerWatermark}" AutomationProperties.Name="Сообщение"/>
-                <Button Grid.Column="2" Classes="icon" VerticalAlignment="Bottom" Margin="4,0,0,0"
-                        IsVisible="{Binding RelayAvailable}" IsEnabled="{Binding CanToggleRelay}"
-                        ToolTip.Tip="Отправка без хранения на сервере" AutomationProperties.Name="Переключить отправку без хранения"
-                        Command="{Binding ToggleRelayCommand}">
-                  <Panel>
-                    <local:Glyph Data="{StaticResource IcZap}" Width="17" Height="17" IsVisible="{Binding !RelayArmed}"/>
-                    <local:Glyph Data="{StaticResource IcZap}" Width="17" Height="17" IsVisible="{Binding RelayArmed}" Foreground="{DynamicResource AccentBrush}"/>
-                  </Panel>
-                </Button>
-                <Button x:Name="SendButton" Grid.Column="3" Classes="send" VerticalAlignment="Bottom" Margin="4,0,0,0" AutomationProperties.Name="Отправить" Command="{Binding SendCommand}" IsEnabled="{Binding CanSendDraft}">
+                <TextBox x:Name="ComposerInput" Grid.Column="1" Classes="bare" Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="156" Watermark="{Binding ComposerWatermark}" AutomationProperties.Name="Сообщение"/>
+                <Button x:Name="SendButton" Grid.Column="2" Classes="send" VerticalAlignment="Bottom" Margin="5,0,0,0" AutomationProperties.Name="Отправить" Command="{Binding SendCommand}" IsEnabled="{Binding CanSendDraft}">
                   <local:Glyph Data="{StaticResource IcSend}" Width="18" Height="18" StrokeWidth="2.2"/>
                 </Button>
               </Grid>
@@ -338,7 +408,6 @@
                            TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
               </Grid>
             </Border>
-            <screens:PinnedMessagesView Grid.Row="1" x:Name="PinnedMessages" IsVisible="{Binding ShowingPinnedMessages}"/>
             <Border Grid.Row="1" x:Name="WorkspaceSurface" IsVisible="False">
               <ContentControl x:Name="WorkspaceContent" Margin="18,16"
                               HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
@@ -348,6 +417,7 @@
         </Panel>
       </Border>
     </Grid>
+    </DockPanel>
     <Border x:Name="OverlayScrim" Classes="scrim" IsVisible="{Binding OverlayOpen}" PointerPressed="OnOverlayPressed">
       <Border Classes="sheet" MaxHeight="680" Padding="24" HorizontalAlignment="Stretch" VerticalAlignment="Center" MaxWidth="480" Margin="20" KeyboardNavigation.TabNavigation="Cycle" x:Name="OverlaySheet">
         <DockPanel>
@@ -361,8 +431,10 @@
             <Button x:Name="SubmitGroup" Classes="primary large" Content="Создать группу" HorizontalAlignment="Stretch"
                     Padding="18,0" Command="{Binding CreateGroupCommand}" DockPanel.Dock="Bottom"
                     IsVisible="{Binding Overlay, Converter={StaticResource Eq}, ConverterParameter=group}" Margin="0,12,0,0" MinHeight="40"/>
-            <TextBlock DockPanel.Dock="Bottom" Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,12,0,0"
-                       IsVisible="{Binding Error, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
+            <ScrollViewer DockPanel.Dock="Bottom" Classes="dialogScroll" HorizontalScrollBarVisibility="Disabled" AllowAutoHide="False"
+                          MaxHeight="84" Margin="0,8,0,0" IsVisible="{Binding Error, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
+              <SelectableTextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap"/>
+            </ScrollViewer>
           <Panel>
             <ScrollViewer x:Name="OverlayScroll" Classes="dialogScroll" HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto" AllowAutoHide="False" ClipToBounds="True" IsVisible="{Binding !HasDedicatedOverlayLayout}">
@@ -370,6 +442,7 @@
                 <views:GroupDetails IsVisible="{Binding Overlay, Converter={StaticResource Eq}, ConverterParameter=group}"/>
                 <views:PeopleSearch IsVisible="{Binding IsOpeningDirectChat}"/>
                 <ItemsControl ItemsSource="{Binding ImagePreviews}"
+                              x:Name="ImageGallery"
                               IsVisible="{Binding Overlay, Converter={StaticResource Eq}, ConverterParameter=images}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
@@ -379,6 +452,9 @@
                                HorizontalAlignment="Center" AutomationProperties.Name="{Binding Name}"/>
                         <TextBlock Text="{Binding Status}" Classes="caption" TextWrapping="Wrap"
                                    IsVisible="{Binding Status, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
+                        <Button Content="Повторить" Classes="secondaryAction" HorizontalAlignment="Left"
+                                IsVisible="{Binding CanRetry}" Command="{Binding DataContext.RetryImagePreviewCommand, ElementName=ImageGallery}"
+                                CommandParameter="{Binding}"/>
                       </StackPanel>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
@@ -398,15 +474,6 @@
         <ProgressBar Width="72" Height="3" IsIndeterminate="True"/>
         <TextBlock Text="Переключаем аккаунт…" VerticalAlignment="Center"/>
       </StackPanel>
-    </Border>
-    <Border Classes="toast" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,28" MaxWidth="520">
-      <Border.IsVisible><MultiBinding Converter="{x:Static BoolConverters.And}"><Binding Path="Error" Converter="{x:Static conv:StringConverters.IsNotNullOrEmpty}"/><Binding Path="!OverlayOpen"/></MultiBinding></Border.IsVisible>
-      <Grid ColumnDefinitions="Auto,*,Auto">
-        <Border Width="8" Height="8" CornerRadius="4" Background="{DynamicResource DangerBrush}" Margin="0,0,10,0" VerticalAlignment="Center"/>
-        <TextBlock Grid.Column="1" Text="{Binding Error}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-        <local:DismissButton Grid.Column="2" Classes="compact" Margin="10,0,0,0"
-                            AutomationProperties.Name="Закрыть ошибку" Command="{Binding DismissErrorCommand}"/>
-      </Grid>
     </Border>
   </Panel>
 </UserControl>

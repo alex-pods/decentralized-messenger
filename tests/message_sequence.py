@@ -87,6 +87,22 @@ def check_migration(repo, source, destination):
         assert db.execute('SELECT COUNT(*) FROM messages').fetchone()[0] == len(maps['m'])
         print(f"PASS database copy: {len(maps['u'])} users, {len(maps['c'])} chats, {len(maps['m'])} messages, all rows, references and ciphertext verified", flush=True)
 
+
+def check_secret_migration(repo, source, destination):
+    with closing(sqlite3.connect(source)) as original, closing(sqlite3.connect(destination)) as copy:
+        original.backup(copy)
+        copy.execute('PRAGMA foreign_keys=ON')
+        copy.executescript('DROP TABLE secret_envelopes; DROP TABLE secret_rooms; DROP TABLE secret_devices;')
+        before = list(copy.iterdump())
+        sql = (repo / 'backend/Database/Migrations/011_secret_chats.sql').read_text(encoding='utf-8')
+        copy.executescript('BEGIN IMMEDIATE;\n' + sql + '\nCOMMIT;')
+        assert not copy.execute('PRAGMA foreign_key_check').fetchall()
+        assert copy.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+        copy.executescript('DROP TABLE secret_envelopes; DROP TABLE secret_rooms; DROP TABLE secret_devices;')
+        assert before == list(copy.iterdump())
+    print('PASS migration 011 on populated database copy: existing schema, rows and ciphertext unchanged', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', type=Path, required=True)
@@ -111,7 +127,8 @@ def main():
         database = temp / 'check.db'
         env = {**os.environ, 'ASPNETCORE_URLS': address, 'Db': str(database),
                'MESSENGER_FILES': str(temp / 'files'), 'MESSENGER_DEV_SEED': 'false',
-               'MESSENGER_ANTISPAM': 'false', 'MESSENGER_KEY': base64.b64encode(secrets.token_bytes(32)).decode(),
+               'MESSENGER_ANTISPAM': 'false', 'MESSENGER_SECRET_CHATS': 'false',
+               'MESSENGER_KEY': base64.b64encode(secrets.token_bytes(32)).decode(),
                'Logging__LogLevel__Default': 'Warning'}
         with (temp / 'runtime.log').open('w+', encoding='utf-8') as log:
             server = subprocess.Popen(['dotnet', str(temp / 'backend/Messenger.Api.dll')], cwd=temp, env=env,
@@ -131,7 +148,8 @@ def main():
                     request(path, token, body, method)
                 except urllib.error.HTTPError as exception:
                     assert exception.code == status, (path, exception.code)
-                    return json.loads(exception.read())
+                    data = exception.read()
+                    return json.loads(data) if data else None
                 else:
                     raise AssertionError('Expected error: ' + path)
             try:
@@ -149,6 +167,8 @@ def main():
                     token = request('/auth/login', body=credentials)['user_session_token']
                     return token, request('/users/me', token)['id']
                 alice, alice_id = user('seqalice')
+                assert request('/capabilities')['secret_chat'] == 0
+                error(404, '/secret/challenge', alice, method='POST')
                 bob, bob_id = user('seqbob')
                 assert all(isinstance(user_id, str) and len(user_id) == 32 for user_id in (alice_id, bob_id))
                 candidate = secrets.token_hex(24)
@@ -247,6 +267,7 @@ def main():
                     assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
                     assert db.execute('SELECT COUNT(*) FROM messages WHERE sequence IS NULL').fetchone()[0] == 0
                     last_sequence = db.execute('SELECT last_message_sequence FROM chats WHERE id=?', (direct,)).fetchone()[0]
+                check_secret_migration(repo, database, temp / 'before-secret-migration.db')
                 server.terminate()
                 server.wait(timeout=10)
                 server = subprocess.Popen(['dotnet', str(temp / 'backend/Messenger.Api.dll')], cwd=temp, env=env,

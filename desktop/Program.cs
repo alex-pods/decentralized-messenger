@@ -25,6 +25,16 @@ internal static class Program
             return PreferencesCheck.Run();
         if (args.Length > 0 && args[0] == "--check-accounts")
             return AccountsCheck.Run();
+        if (args.Length > 0 && args[0] == "--check-secret-native")
+        {
+            if (SecretChats.SecretCrypto.Available == null)
+            {
+                Console.Error.WriteLine("Secret Chat native library is missing or incompatible.");
+                return 1;
+            }
+            Console.WriteLine("PASS Secret Chat native library loaded");
+            return 0;
+        }
         if (args.Length > 1 && args[0] == "--check-themes")
             return ThemeExchangeCheck.Run(args[1]);
         if (args.Length > 2 && args[0] == "--preview")
@@ -50,6 +60,11 @@ internal static class Program
             (Preview.Server, Preview.OutDir) = (args[1], args[2]);
             Preview.ImagesOnly = true;
         }
+        if (args.Length > 2 && args[0] == "--preview-states")
+        {
+            (Preview.Server, Preview.OutDir) = (args[1], args[2]);
+            Preview.StatesOnly = true;
+        }
         if (args.Length > 2 && args[0] == "--preview-sequences")
         {
             (Preview.Server, Preview.OutDir) = (args[1], args[2]);
@@ -59,6 +74,12 @@ internal static class Program
         {
             (Preview.Server, Preview.OutDir) = (args[1], args[2]);
             Preview.SharingOnly = true;
+        }
+        if (args.Length > 2 && args[0] == "--preview-secret-chats" &&
+            Uri.TryCreate(args[1], UriKind.Absolute, out var secretPreview) && secretPreview.IsLoopback)
+        {
+            (Preview.Server, Preview.OutDir) = (args[1], args[2]);
+            Preview.SecretChatsOnly = true;
         }
 
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

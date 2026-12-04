@@ -18,6 +18,8 @@ https://sftp-ftp-server.duckdns.org/messenger
 
 Архитектура, миграции, шифрование и запуск тестов бэкенда: [docs/backend-architecture.md](docs/backend-architecture.md).
 
+Экспериментальные секретные чаты Desktop: [сборка и проверка](docs/secret-chats.md).
+
 ## Развёртывание и тестовые окружения
 
 Для актуального бэкенда используйте [Docker Compose и развёртывание по SSH](tools/deploy/README.md).

@@ -27,8 +27,15 @@ internal static class ChatSearchFilter
 
     public static string? DirectoryTag(string input)
     {
-        var tag = input.Trim().TrimStart('@').Trim();
+        var tag = input.Trim();
+        if (tag.StartsWith('@')) tag = tag[1..];
         return tag.Length is >= 3 and <= 16 &&
             tag.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.') ? tag : null;
     }
+
+    public static string? ExactTag(string? input) =>
+        input?.TrimStart().StartsWith('@') == true ? DirectoryTag(input) : null;
+
+    public static bool IsTagMatch(string? tag, string query) =>
+        string.Equals(tag, query, StringComparison.OrdinalIgnoreCase);
 }

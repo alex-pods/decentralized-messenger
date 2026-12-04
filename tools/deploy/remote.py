@@ -75,6 +75,12 @@ def validate(request):
         if type(request.get(key,False)) is not bool: raise ValueError('Invalid '+key+' flag')
     if request.get('profile', 'legacy') not in ['current', 'legacy', 'v2']: raise ValueError('Invalid backend profile')
     if type(request.get('antiflood',False)) is not bool: raise ValueError('Invalid antiflood flag')
+    secret_chats = request.get('secret_chats', False)
+    retention = request.get('secret_retention_days', 30)
+    if type(secret_chats) is not bool or type(retention) is not int or not 1 <= retention <= 365:
+        raise ValueError('Invalid Secret Chat options')
+    if (secret_chats or retention != 30) and request.get('profile') != 'current':
+        raise ValueError('Secret Chat options require the current profile')
     source = request.get('asset_source')
     if source is not None:
         if (request.get('profile') != 'current' or not isinstance(source, str) or len(source) > 2048
@@ -168,6 +174,9 @@ def deploy(request):
                '-e','MESSENGER_DEV_SEED=false',
                '-e','MESSENGER_ANTISPAM='+str(request.get('antiflood',False)).lower()]
         if profile=='v2': extra+=['-e','DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1']
+        if profile == 'current':
+            extra += ['-e', 'MESSENGER_SECRET_CHATS=' + str(request.get('secret_chats', False)).lower(),
+                      '-e', 'MESSENGER_SECRET_RETENTION_DAYS=' + str(request.get('secret_retention_days', 30))]
         if request.get('asset_source'):
             extra += ['-e', 'MESSENGER_ASSET_SOURCE=' + request['asset_source']]
         container_id = docker('create', '--name', container, '--label', MANAGED+'=true',

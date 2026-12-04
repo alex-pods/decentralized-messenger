@@ -3,9 +3,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
-using Avalonia.VisualTree;
 
 namespace MessengerDesktop.Views;
 
@@ -25,6 +24,28 @@ public partial class ShellView
         if (!chat.IsGroup && chat.AvatarUserId is { } userId)
             _vm.NavigateWorkspace(WorkspacePage.Contact, userId);
         else await _vm.ShowMembersCommand.ExecuteAsync(null);
+    }
+
+    void OnChatMenuClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button anchor || _vm is not { HasChat: true } vm) return;
+        var menu = CreateMenu();
+        menu.Items.Add(ActionItem(vm.IsGroup ? "Сведения о группе" : "Сведения о чате", "IcInfo", vm.ShowMembersCommand));
+        if (vm.HasPins)
+            menu.Items.Add(ActionItem("Закреплённые сообщения", "IcPinnedList", vm.ShowPinListCommand));
+        if (vm.RelayAvailable)
+        {
+            var relay = ActionItem(vm.RelayArmed ? "Вернуться к обычной отправке" : "Отправлять без хранения",
+                "IcZap", vm.ToggleRelayCommand);
+            relay.IsEnabled = vm.CanToggleRelay;
+            menu.Items.Add(relay);
+        }
+        anchor.ContextMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(anchor.ContextMenu, menu)) anchor.ContextMenu = null;
+        };
+        menu.Open(anchor);
     }
 
     void OnSenderProfileClick(object? sender, RoutedEventArgs e)
@@ -57,144 +78,9 @@ public partial class ShellView
     internal static ContextMenu CreateMenu()
     {
         var menu = new ContextMenu();
-        menu.Background = (IBrush)Application.Current!.FindResource("RaisedBrush")!;
-        menu.Foreground = (IBrush)Application.Current!.FindResource("InkBrush")!;
+        menu.Bind(ContextMenu.BackgroundProperty, new DynamicResourceExtension("RaisedBrush"));
+        menu.Bind(ContextMenu.ForegroundProperty, new DynamicResourceExtension("InkBrush"));
         return menu;
-    }
-
-    internal void OpenAccountMenu(Control anchor)
-    {
-        if (_vm is not { } vm) return;
-        var menu = CreateMenu();
-        IReadOnlyList<StoredAccount> accounts;
-        try { accounts = vm.SavedAccounts; }
-        catch (Exception ex)
-        {
-            vm.Error = "Не удалось прочитать список аккаунтов: " + ex.Message;
-            return;
-        }
-        if (AccountStore.TakeLoadWarning() is { } warning)
-            vm.Error = AccountManager.JoinWarnings(vm.Error, warning);
-        var showServers = accounts.Select(account => AccountStore.NormalizeServer(account.Server))
-            .Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
-        var images = new List<Bitmap>();
-        var avatarLoads = new CancellationTokenSource();
-        menu.Closed += (_, _) =>
-        {
-            avatarLoads.Cancel();
-            avatarLoads.Dispose();
-            foreach (var image in images) image.Dispose();
-        };
-
-        foreach (var account in accounts)
-        {
-            var active = account.Identity == vm.CurrentIdentity;
-            var (header, image, initials) = AccountHeader(account, active, showServers, vm);
-            var item = new MenuItem
-            {
-                Header = header,
-                IsEnabled = !active
-            };
-            item.Click += async (_, _) =>
-            {
-                menu.Close();
-                try { await vm.SwitchAccountCommand.ExecuteAsync(account); }
-                catch (Exception ex) { vm.Error = LoginViewModel.Friendly(ex); }
-            };
-            menu.Items.Add(item);
-            if (ShouldLoadAccountAvatar(account, active) && image is not null && initials is not null)
-                _ = LoadAccountMenuAvatar(account, image, initials, images, avatarLoads.Token);
-        }
-
-        menu.Open(anchor);
-    }
-
-    internal static bool ShouldLoadAccountAvatar(StoredAccount account, bool active) =>
-        !active && !account.NeedsLogin;
-
-    static (Grid Header, Image? Avatar, TextBlock? Initials) AccountHeader(
-        StoredAccount account, bool active, bool showServers, ShellViewModel vm)
-    {
-        var displayName = account.DisplayName ?? "";
-        var tag = account.Tag ?? "";
-        var avatarText = new TextBlock
-        {
-            Text = string.IsNullOrWhiteSpace(displayName) ? new string(tag.Take(1).ToArray()).ToUpperInvariant() : new string(displayName.Trim().Take(1).ToArray()).ToUpperInvariant(),
-            Classes = { "avatarText" },
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-        };
-        var avatar = new Border
-        {
-            Width = 34,
-            Height = 34,
-            CornerRadius = new CornerRadius(17),
-            ClipToBounds = true,
-            Background = (IBrush)Application.Current!.FindResource("RaisedBrush")!
-        };
-        var image = new Image { Stretch = Avalonia.Media.Stretch.UniformToFill, IsVisible = active && vm.HasAvatar };
-        if (active) image.Source = vm.Avatar;
-        avatar.Child = new Panel { Children = { image, avatarText } };
-        avatarText.IsVisible = !image.IsVisible;
-
-        var lines = new StackPanel { Spacing = 2, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
-        lines.Children.Add(new TextBlock
-        {
-            Text = string.IsNullOrWhiteSpace(displayName) ? "@" + tag : displayName,
-            FontWeight = FontWeight.Medium,
-            TextTrimming = TextTrimming.CharacterEllipsis
-        });
-        lines.Children.Add(new TextBlock { Text = "@" + tag, Classes = { "caption" } });
-        if (showServers)
-            lines.Children.Add(new TextBlock { Text = account.Server, Classes = { "caption" }, TextTrimming = TextTrimming.CharacterEllipsis });
-        if (account.NeedsLogin)
-            lines.Children.Add(new TextBlock { Text = "Требуется вход", Foreground = (IBrush)Application.Current!.FindResource("DangerBrush")! });
-
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), MinWidth = 250 };
-        header.Children.Add(avatar);
-        var detail = new Border { Child = lines, Margin = new Thickness(10, 0), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
-        Grid.SetColumn(detail, 1);
-        header.Children.Add(detail);
-        if (active)
-        {
-            var marker = new TextBlock
-            {
-                Text = "✓",
-                Foreground = (IBrush)Application.Current!.FindResource("AccentBrush")!,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-            };
-            Grid.SetColumn(marker, 2);
-            header.Children.Add(marker);
-        }
-        return (header, image, avatarText);
-    }
-
-    static async Task LoadAccountMenuAvatar(
-        StoredAccount account, Image image, TextBlock initials, List<Bitmap> owned, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var api = new MessengerClient(account.Server, account.Token, expectedFingerprint: account.ServerFingerprint);
-            var bytes = await api.GetAvatar(account.UserId, cancellationToken);
-            if (bytes is null) return;
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (cancellationToken.IsCancellationRequested) return;
-                if (!image.IsAttachedToVisualTree()) return;
-                using var stream = new MemoryStream(bytes);
-                var bitmap = Bitmap.DecodeToWidth(stream, 80);
-                owned.Add(bitmap);
-                image.Source = bitmap;
-                image.IsVisible = true;
-                initials.IsVisible = false;
-            });
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex) when (ex is HttpRequestException or ApiException or TaskCanceledException or IOException)
-        {
-        }
     }
 
     void OnNewConversation(object? sender, RoutedEventArgs e)
@@ -226,15 +112,30 @@ public partial class ShellView
 
     public void OpenMessageMenu(Control anchor, MessageItem message)
     {
-        if (_vm == null) return;
-        _vm.SelectedMessage = message;
+        if (_vm is not { } vm) return;
+        ActiveMessageMenu?.Close();
+        vm.SelectedMessage = message;
         var menu = CreateMenu();
         ActiveMessageMenu = menu;
+        menu.Closed += (_, _) => { if (ActiveMessageMenu == menu) ActiveMessageMenu = null; };
         if (!message.IsDeleted && !message.IsRelayed)
         {
-            var reactions = new ReactionPicker(compact: true) { Width = 264 };
-            reactions.Picked += emoji => { _vm.ToggleReactionCommand.Execute(emoji); menu.Close(); };
-            menu.Items.Add(new MenuItem { Header = reactions });
+            var reactions = new ReactionPicker(compact: true) { Width = 176 };
+            reactions.MarkSelected(message.MyReactions.Contains);
+            reactions.Picked += emoji =>
+            {
+                if (_vm == vm && vm.SelectedMessage == message) vm.ToggleReactionCommand.Execute(emoji);
+                menu.Close();
+            };
+            var reactionEntry = new MenuItem { Header = reactions };
+            Avalonia.Automation.AutomationProperties.SetName(reactionEntry, "Реакции");
+            reactionEntry.KeyDown += (_, e) =>
+            {
+                if (e.Source != reactionEntry || e.Key is not (Key.Right or Key.Enter or Key.Space)) return;
+                reactions.Choices[0].Focus();
+                e.Handled = true;
+            };
+            menu.Items.Add(reactionEntry);
             menu.Items.Add(new Separator());
             menu.Items.Add(ActionItem("Ответить", "IcReply", _vm.ReplyCommand));
         }
@@ -265,7 +166,7 @@ public partial class ShellView
             };
             menu.Items.Add(unpin);
         }
-        menu.Items.Add(new Separator());
+        if (menu.Items.Count != 0) menu.Items.Add(new Separator());
         menu.Items.Add(ActionItem(message.IsRelayed ? "Убрать из переписки" : "Удалить у меня", "IcTrash", _vm.DeleteForMeCommand));
         if (_vm.CanDeleteEveryone)
         {

@@ -9,6 +9,15 @@ public sealed class SessionAuthenticationMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context, IAuthService auth)
     {
+        if (context.GetEndpoint()?.Metadata.GetMetadata<SecretChatEndpoints.BoundedBody>() != null)
+        {
+            const int maxSecretBytes = Messenger.SecretChats.SecretChatWire.RequestLimit;
+            var size = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (size is { IsReadOnly: false }) size.MaxRequestBodySize = maxSecretBytes;
+            context.Response.Headers.CacheControl = "no-store";
+            if (context.Request.ContentLength > maxSecretBytes)
+                throw AppException.PayloadTooLarge("Secret chat request is too large");
+        }
         if (context.GetEndpoint()?.Metadata.GetMetadata<MessageRelayEndpoints.RelayBody>() != null)
         {
             const int maxRelayBytes = 32768;

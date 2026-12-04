@@ -19,6 +19,8 @@ public static partial class Preview
     public static bool ManualOnly { get; set; }
     public static bool ImagesOnly { get; set; }
     public static bool SequencesOnly { get; set; }
+    public static bool StatesOnly { get; set; }
+    public static bool SecretChatsOnly { get; set; }
 
     static void Resize(Window window, double width)
     {
@@ -29,11 +31,21 @@ public static partial class Preview
     public static async Task Run(Window window, Navigator nav)
     {
         Resize(window, 1180);
+        if (SecretChatsOnly) { await AuditSecretChats(window); return; }
         if (AntispamOnly) { await AuditAntispam(window, nav); return; }
         if (SharingOnly) { await AuditSharing(window); return; }
         if (SequencesOnly) { await AuditSequences(window, nav); return; }
         var (api, me) = await Seed(Server!);
         if (ImagesOnly) { await AuditImages(window, nav, api, me); return; }
+        if (StatesOnly)
+        {
+            var shell = new ShellViewModel(nav, api, me);
+            nav.Go(shell);
+            await Until(() => shell.Chats.Count > 0, "No chats for the state audit");
+            await AuditFinalScreens(window, nav, shell);
+            window.Close();
+            return;
+        }
         if (ManualOnly)
         {
             window.Title = "Мессенджер — локальный аудит";
@@ -68,7 +80,7 @@ public static partial class Preview
         });
         await Task.Delay(100);
         await Shot(window, "login-error");
-        await AuditLogin(window);
+        await AuditLogin(window, nav);
 
         var vm = await Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -121,6 +133,7 @@ public static partial class Preview
         await AuditMvp(window, vm);
         await ReviewGallery(window, vm);
         await AuditInteractions(window, vm, api);
+        await AuditFinalScreens(window, nav, vm);
         Dispatcher.UIThread.Post(() => window.Close());
     }
 
@@ -231,13 +244,14 @@ public static partial class Preview
             await Shot(appearance, "appearance-" + suffix);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                appearance.GetVisualDescendants().OfType<Expander>().Single().IsExpanded = true;
+                appearance.GetVisualDescendants().OfType<Expander>().Single(e => Equals(e.Header, "Своя палитра")).IsExpanded = true;
             });
             await Task.Delay(120);
             await Shot(appearance, "appearance-custom-" + suffix);
-            await Dispatcher.UIThread.InvokeAsync(() => appearance.GetVisualDescendants().OfType<ScrollViewer>().First().ScrollToEnd());
+            await SelectAppearanceSection(appearance, 2);
             await Task.Delay(150);
             await Shot(appearance, "appearance-sharing-" + suffix);
+            await SelectAppearanceSection(appearance, 0);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 var preset = appearance.GetVisualDescendants().OfType<Button>().First(b => Equals(b.Tag, "Бумага"));

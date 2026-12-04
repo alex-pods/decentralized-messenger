@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MessengerDesktop.Appearance;
@@ -145,11 +146,10 @@ public static partial class Preview
             Math.Abs(scroll.Offset.Y - memberOffset) < 2, "Back did not restore the virtualized member list position");
         await Dispatcher.UIThread.InvokeAsync(() => groupDetails.FindControl<Button>("OpenConversationPins")!
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
-        var pinPage = shell.FindControl<PinnedMessagesView>("PinnedMessages")!;
         var pinBack = shell.FindControl<Button>("WorkspaceBack")!;
         var workspace = shell.FindControl<Border>("WorkspaceSurface")!;
-        await Until(() => vm.ShowingPinnedMessages && pinPage.IsEffectivelyVisible && pinBack.IsEffectivelyVisible &&
-            !workspace.IsEffectivelyVisible,
+        await Until(() => vm.ShowingPinnedMessages && workspace.IsEffectivelyVisible && pinBack.IsEffectivelyVisible &&
+            !groupDetails.IsAttachedToVisualTree() && shell.GetVisualDescendants().OfType<PinnedMessagesView>().Any(view => view.IsEffectivelyVisible),
             "Pinned messages did not replace the group page");
         await Dispatcher.UIThread.InvokeAsync(() => pinBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
         await Until(() => !vm.ShowingPinnedMessages && workspace.IsEffectivelyVisible && members.Viewport is { } groupScroll &&
@@ -160,7 +160,43 @@ public static partial class Preview
         });
         await OnUiAsync(() => vm.HideChatCommand.ExecuteAsync(null));
         await OnUiAsync(() => vm.ReloadChatsCommand.ExecuteAsync(null));
-        await Dispatcher.UIThread.InvokeAsync(() => { Resize(window, 1180); window.Height = 780; ThemeSettings.Apply(ThemeSettings.Presets[0]); });
+        await groupOwner.UpdateProfile(null, null, false);
+        await Dispatcher.UIThread.InvokeAsync(() => vm.SelectedChat = vm.Chats.First(chat => chat.Title == "Дизайн-команда"));
+        await OnUiAsync(() => vm.ShowMembersCommand.ExecuteAsync(null));
+        var ownedGroup = vm.SelectedChat!.Id;
+        var detailsWithInvite = shell.GetVisualDescendants().OfType<ConversationDetails>().Single();
+        var filter = detailsWithInvite.FindControl<TextBox>("MemberFilter")!;
+        var directoryWithInvite = detailsWithInvite.FindControl<MemberList>("MemberDirectory")!;
+        await Dispatcher.UIThread.InvokeAsync(() => filter.Text = "Лебедева");
+        await Until(() => directoryWithInvite.List.Items.OfType<MemberRow>().SingleOrDefault()?.Title == "Ева Лебедева",
+            "The member filter did not match a member name");
+        var invite = detailsWithInvite.FindControl<Button>("OpenInviteMember")!;
+        await Dispatcher.UIThread.InvokeAsync(() => invite.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+        await Until(() => vm.Workspace?.Page == WorkspacePage.Invite && !detailsWithInvite.IsAttachedToVisualTree(),
+            "Invite did not replace group details");
+        var invitePage = shell.GetVisualDescendants().OfType<InviteMemberPage>().Single();
+        var people = invitePage.FindDescendantOfType<PeopleSearch>()!;
+        var personTag = people.FindControl<TextBox>("PersonTag")!;
+        await Dispatcher.UIThread.InvokeAsync(() => personTag.Text = "@" + login);
+        await Until(() => !vm.Searching && vm.SearchResults.Any(user => user.Id == longContact.Id),
+            "Invite search did not return the hidden tag known from a shared group");
+        await Dispatcher.UIThread.InvokeAsync(() => PressKey(personTag, Key.Enter));
+        await Until(() => vm.InviteCandidate?.Id == longContact.Id, "Enter did not choose the exact invitation candidate");
+        Expect((await vm.ThemeApi.GetMembers(ownedGroup)).All(member => member.Id != longContact.Id),
+            "Selecting an invitation candidate joined the user before confirmation");
+        await Dispatcher.UIThread.InvokeAsync(() => personTag.Clear());
+        Expect(vm.InviteCandidate?.Id == longContact.Id, "The filter discarded an explicit invitation choice");
+        await OnUiAsync(() => vm.InviteMemberCommand.ExecuteAsync(null));
+        await Until(() => vm.Workspace?.Page == WorkspacePage.Members && detailsWithInvite.IsEffectivelyVisible &&
+            filter.Text == "Лебедева" && vm.Members.Any(member => member.Id == longContact.Id),
+            "Confirming an invite did not return to the same group filter with the new member");
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            vm.BackWorkspace();
+            Resize(window, 1180);
+            window.Height = 780;
+            ThemeSettings.Apply(ThemeSettings.Presets[0]);
+        });
         Console.WriteLine("PASS conversation details: header and member profiles, data from API, start conversation, group participants and management in light/dark at 360/1180");
     }
 }

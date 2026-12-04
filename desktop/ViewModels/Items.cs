@@ -92,8 +92,8 @@ public partial class MessageItem : TimelineItem
         get
         {
             if (EndsMinute) return Meta;
-            var separator = Meta.IndexOf(" · ", StringComparison.Ordinal);
-            return separator >= 0 ? Meta[(separator + 3)..] : "";
+            if (IsRelayed) return "без хранения";
+            return Meta.Contains(" · изменено", StringComparison.Ordinal) ? "изменено" : "";
         }
     }
     public bool IsForwarded => Forwarded.Length > 0;

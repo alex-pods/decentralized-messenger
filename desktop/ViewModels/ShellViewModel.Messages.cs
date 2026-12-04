@@ -1,14 +1,26 @@
 using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
 namespace MessengerDesktop;
 
 public partial class ShellViewModel
 {
+    [ObservableProperty] string? _conversationLoadError;
+    internal bool OlderHistoryLoadFailed { get; private set; }
+
+    [RelayCommand]
+    async Task RetryOpenChat()
+    {
+        if (SelectedChat is not { } chat || IsOpeningChat) return;
+        await OpenChat(chat);
+    }
+
     async Task OpenChat(ChatItem chat)
     {
         var gen = _openGen;
         IsOpeningChat = true;
+        ConversationLoadError = null;
         try
         {
             Error = null;
@@ -43,7 +55,9 @@ public partial class ShellViewModel
         }
         catch (Exception ex)
         {
-            if (gen == _openGen) Error = Friendly(ex);
+            if (SameChat(gen, chat.Id))
+                ConversationLoadError = ex is HttpRequestException or TaskCanceledException
+                    ? "Нет соединения с сервером." : "Не удалось загрузить сообщения.";
         }
         finally { if (gen == _openGen) IsOpeningChat = false; }
     }
@@ -66,6 +80,7 @@ public partial class ShellViewModel
 
                 Fill(chat, members, messages, replace: true);
                 UpdateTimeline();
+                ConversationLoadError = null;
                 RequestScroll();
             });
 
@@ -89,6 +104,11 @@ public partial class ShellViewModel
     {
         var chat = SelectedChat;
         if (chat == null) return;
+        if (ConversationLoadError != null)
+        {
+            await RetryOpenChat();
+            return;
+        }
         var gen = _openGen;
         var afterSequence = Math.Max(0, (FirstStoredMessage()?.Sequence ?? 1) - 1);
         try
@@ -121,6 +141,8 @@ public partial class ShellViewModel
             {
                 try { await _api.MarkRead(chat.Id, last.Id); } catch { }
             }
+            if (!SameChat(gen, chat.Id)) return;
+            if (Error == OfflineHistoryNotice) Error = null;
             RequestScroll(force: false);
             _ = LoadPins(chat, gen);
         }
@@ -131,11 +153,7 @@ public partial class ShellViewModel
     {
         _names[_me.Id] = _me.DisplayName;
         foreach (var m in members) _names[m.Id] = m.DisplayName;
-        _myRole = members.FirstOrDefault(m => m.Id == _me.Id)?.Role ?? "";
-        OnPropertyChanged(nameof(CanDeleteEveryone));
-        OnPropertyChanged(nameof(CanManagePins));
-        OnPropertyChanged(nameof(CanInviteMembers));
-        OnPropertyChanged(nameof(CanPin));
+        SetChatRole(members.FirstOrDefault(m => m.Id == _me.Id)?.Role ?? "");
         if (!replace) return;
         Messages.Clear();
         foreach (var m in messages) Messages.Add(MessageMapper.ToItem(m, _me.Id, NameOf));
@@ -163,6 +181,7 @@ public partial class ShellViewModel
         var beforeActivity = HasMoreActivity && _activity.Count > 0 ? _activity.Keys.Min() : (long?)null;
         using var cancellation = new CancellationTokenSource();
         _historyCancellation = cancellation;
+        OlderHistoryLoadFailed = false;
         IsLoadingHistory = true;
         var added = false;
         try
@@ -205,7 +224,11 @@ public partial class ShellViewModel
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (fetch == _historyFetch && SameChat(gen, chat.Id)) Error = Friendly(ex);
+            if (fetch == _historyFetch && SameChat(gen, chat.Id))
+            {
+                OlderHistoryLoadFailed = true;
+                Error = Friendly(ex);
+            }
         }
         finally
         {
@@ -224,6 +247,7 @@ public partial class ShellViewModel
         ++_pinJump;
         _historyCancellation?.Cancel();
         _historyCancellation = null;
+        OlderHistoryLoadFailed = false;
         IsLoadingHistory = false;
     }
 
@@ -343,6 +367,9 @@ public partial class ShellViewModel
 
     async Task LoadPins(ChatItem chat, int gen)
     {
+        var request = ++_pinLoadVersion;
+        PinsLoading = true;
+        PinsLoadError = null;
         try
         {
             var version = HistoryVersion(chat.Id);
@@ -356,16 +383,26 @@ public partial class ShellViewModel
             }
             catch (Exception ex) when (CanUseLocalHistory(ex))
             {
-                pins = await ReadLocalHistory(store => store.ReadPins(chat.Id)) ?? [];
+                var cached = await ReadLocalHistory(store => store.ReadPinsSnapshot(chat.Id));
+                if (cached == null) throw;
+                pins = cached;
                 offline = true;
             }
-            if (gen != _openGen || SelectedChat?.Id != chat.Id) return;
-            await Ui(() => ReplacePins(pins));
-            if (!offline) await UpgradeLocalPinSequences(chat, gen);
+            await Ui(() =>
+            {
+                if (request == _pinLoadVersion && SameChat(gen, chat.Id)) ReplacePins(pins);
+            });
+            if (!offline && request == _pinLoadVersion && SameChat(gen, chat.Id))
+                await UpgradeLocalPinSequences(chat, gen);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            if (gen == _openGen) Error = Friendly(ex);
+            if (request == _pinLoadVersion && SameChat(gen, chat.Id))
+                PinsLoadError = "Не удалось загрузить закрепы.";
+        }
+        finally
+        {
+            if (request == _pinLoadVersion) PinsLoading = false;
         }
     }
 
@@ -390,6 +427,9 @@ public partial class ShellViewModel
 
     void ClearPins()
     {
+        ++_pinLoadVersion;
+        PinsLoading = false;
+        PinsLoadError = null;
         _pins.Clear();
         _stripPins.Clear();
         _pinIndex = 0;

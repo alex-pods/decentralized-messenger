@@ -1,6 +1,9 @@
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MessengerDesktop.Views;
 
 namespace MessengerDesktop;
 
@@ -94,6 +97,7 @@ public static partial class Preview
         await Shot(window, "sequence-forward-and-chat-order");
         Console.WriteLine("PASS sequence UI: legacy local pins, multi-page reply jump, forwarding and chat activity order");
 
+        await AuditDelayedDirectory(window, vm, transport);
         await AuditRelay(window, vm, api, bob, chatId, otherId);
         await AuditPhotoDelivery(window, vm, bob, transport, chatId);
         transport.Offline = true;
@@ -149,7 +153,17 @@ public static partial class Preview
         vm.SelectedChat = vm.Chats.Single(chat => chat.Id == chatId);
         await Until(() => vm.CanToggleRelay && vm.Messages.Count == 50, "Relay control did not become available");
         const string text = "Live only from the Desktop composer";
-        vm.ToggleRelayCommand.Execute(null);
+        var shell = window.GetVisualDescendants().OfType<ShellView>().Single();
+        var chatActions = shell.FindControl<Button>("ChatActions")!;
+        chatActions.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var menu = chatActions.ContextMenu!;
+        Expect(menu.IsOpen && vm.Workspace == null, "Chat actions went to another page instead of opening a menu");
+        var relay = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "Отправлять без хранения"));
+        Expect(relay.IsEnabled && relay.Command == vm.ToggleRelayCommand, "The relay menu action is unavailable");
+        menu.Close();
+        await Until(() => chatActions.ContextMenu == null, "Chat actions retained a menu from the previous chat");
+        relay.Command!.Execute(null);
+        Expect(shell.FindControl<Border>("RelayMode")!.IsEffectivelyVisible, "Active relay mode is not visible above the draft");
         vm.Draft = text;
         vm.SelectedChat = vm.Chats.Single(chat => chat.Id == otherId);
         Expect(!vm.RelayArmed, "Relay mode affected an unrelated chat");
@@ -202,6 +216,7 @@ public static partial class Preview
         internal volatile bool Offline;
         internal volatile string? DeniedChat;
         internal volatile bool DropUploadResponse;
+        internal volatile HeldDirectoryResponse? DirectoryResponse;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -209,6 +224,13 @@ public static partial class Preview
             if (DeniedChat is { } chat && request.RequestUri!.AbsolutePath.Contains("/chats/" + chat + "/", StringComparison.Ordinal))
                 return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
             var response = await base.SendAsync(request, ct);
+            if (DirectoryResponse is { } held && request.RequestUri!.AbsolutePath.EndsWith("/users/search", StringComparison.Ordinal) &&
+                request.RequestUri.Query.Contains("query=" + held.Tag + "&", StringComparison.Ordinal))
+            {
+                held.Ready.TrySetResult();
+                await held.Release.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                held.Returned.TrySetResult();
+            }
             if (DropUploadResponse && request.Method == HttpMethod.Post &&
                 request.RequestUri!.AbsolutePath.EndsWith("/attachments", StringComparison.Ordinal))
             {

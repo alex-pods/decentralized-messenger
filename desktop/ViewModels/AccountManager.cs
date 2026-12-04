@@ -348,7 +348,7 @@ public sealed class AccountManager
             await SwitchAfterClosing(next, warning);
             return;
         }
-        await ShowLogin(account, account.Server, warning);
+        await ShowLogin(null, account.Server, warning);
     }
 
     internal void SessionRevoked(ShellViewModel shell)

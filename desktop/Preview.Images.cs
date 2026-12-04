@@ -1,8 +1,10 @@
 using System.Net.Http.Headers;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MessengerDesktop.Appearance;
 using MessengerDesktop.Views;
 using SkiaSharp;
 
@@ -73,9 +75,16 @@ public static partial class Preview
             b.GetVisualDescendants().OfType<Image>().Any(i => i.Source != null)));
         Expect(Thumbnails()[2].GetVisualDescendants().OfType<TextBlock>().Any(t =>
             t.Text?.Contains("недоступна") == true), "Inline corrupt image has no error");
+        foreach (var theme in ThemeSettings.Presets.Take(2))
         foreach (var width in new[] { 1180, 360 })
         {
-            Resize(window, width);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                ThemeSettings.Apply(theme);
+                Resize(window, width);
+                window.Height = width == 360 ? window.MinHeight : 780;
+            });
+            var mode = theme.Dark ? "dark" : "light";
             await Task.Delay(150);
             foreach (var thumbnail in Thumbnails())
                 Expect(thumbnail.Bounds.Width <= 320 && thumbnail.Bounds.Height <= 288,
@@ -84,7 +93,7 @@ public static partial class Preview
             Expect(album.Bounds.Height <= 288 && album.Children[0].Bounds.Width > album.Children[1].Bounds.Width &&
                 album.Children[1].Bounds.Top == album.Children[2].Bounds.Top,
                 "Three-image album is not a compact mosaic");
-            await Shot(window, $"images-inline-{width}");
+            await Shot(window, $"images-inline-{mode}-{width}");
         }
         var button = Thumbnails()[0];
         button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -113,13 +122,29 @@ public static partial class Preview
             throw new Exception("The denied attachment remained available offline");
         }
         catch (ApiException ex) when (ex.Status == 503) { }
+        vm.ShowImagesCommand.Execute(message);
+        await Until(() => vm.ImagePreviews[0].CanRetry);
+        var retry = shell.GetVisualDescendants().OfType<Button>().Single(button =>
+            button.IsEffectivelyVisible && ReferenceEquals(button.DataContext, vm.ImagePreviews[0]) &&
+            Equals(button.Content, "Повторить"));
+        Expect(retry.IsEnabled && retry.Command != null, "Attachment retry has no command");
         imageTransport.Fail(null, System.Net.HttpStatusCode.OK);
+        retry.Focus();
+        PressKey(retry, Key.Enter);
+        await Until(() => vm.ImagePreviews[0].Bitmap != null && !vm.ImagePreviews[0].CanRetry);
         Expect((await vm.GetImageBytes(cachedImage, default)).SequenceEqual(landscape), "Fresh server data did not recover the cache");
-        Console.WriteLine("PASS attachment UI: offline fallback, denied cache eviction and network recovery");
+        Console.WriteLine("PASS attachment UI: offline fallback, denied cache eviction, in-place retry and network recovery");
 
+        foreach (var theme in ThemeSettings.Presets.Take(2))
         foreach (var width in new[] { 1180, 360 })
         {
-            Resize(window, width);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                ThemeSettings.Apply(theme);
+                Resize(window, width);
+                window.Height = width == 360 ? window.MinHeight : 780;
+            });
+            var mode = theme.Dark ? "dark" : "light";
             await Task.Delay(150);
             var sheet = shell.FindControl<Border>("OverlaySheet")!;
             Expect(sheet.VerticalAlignment == Avalonia.Layout.VerticalAlignment.Bottom &&
@@ -133,10 +158,10 @@ public static partial class Preview
             Expect(scroll.Extent.Height > scroll.Viewport.Height, "Multiple images cannot be scrolled");
             scroll.ScrollToHome();
             await Task.Delay(100);
-            await Shot(window, $"images-{width}");
+            await Shot(window, $"images-{mode}-{width}");
             scroll.ScrollToEnd();
             await Task.Delay(100);
-            await Shot(window, $"images-error-{width}");
+            await Shot(window, $"images-error-{mode}-{width}");
         }
 
         await Attach("Новая.webp", Picture(800, 800, SKEncodedImageFormat.Webp), "image/webp");

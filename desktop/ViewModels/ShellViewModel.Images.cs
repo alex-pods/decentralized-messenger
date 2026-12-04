@@ -41,12 +41,24 @@ public partial class ShellViewModel
                 item.Status = null;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-            catch (Exception)
+            catch (Exception ex)
             {
                 if (ct.IsCancellationRequested) return;
-                item.Status = "Не удалось открыть картинку. Закройте панель и попробуйте снова.";
+                item.CanRetry = CanUseLocalHistory(ex);
+                item.Status = ex is ApiException { Status: 401 or 403 or 404 }
+                    ? "Не удалось открыть: изображение недоступно."
+                    : item.CanRetry ? "Не удалось загрузить изображение." : "Не удалось открыть файл.";
             }
         }
+    }
+
+    [RelayCommand]
+    async Task RetryImagePreview(ImagePreviewItem item)
+    {
+        if (!item.CanRetry || _imageLoad is not { IsCancellationRequested: false } load || !ImagePreviews.Contains(item)) return;
+        item.CanRetry = false;
+        item.Status = "Загрузка картинки…";
+        await LoadImagePreviews([item], load.Token);
     }
 
     internal async Task<byte[]> GetImageBytes(AttachmentDto attachment, CancellationToken ct)
@@ -120,6 +132,7 @@ public partial class ImagePreviewItem(AttachmentDto attachment) : ObservableObje
     public string Name => string.IsNullOrWhiteSpace(Attachment.FileName) ? "Картинка" : Attachment.FileName;
     [ObservableProperty] private Bitmap? _bitmap;
     [ObservableProperty] private string? _status = "Загрузка картинки…";
+    [ObservableProperty] private bool _canRetry;
 
     internal static Bitmap Decode(byte[] bytes, int maxDimension = 1200) =>
         Decode(bytes, maxDimension, out _);

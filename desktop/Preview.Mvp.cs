@@ -97,14 +97,15 @@ public static partial class Preview
         });
         var menu = shell.ActiveMessageMenu!;
         var actions = (ReactionPicker)menu.Items.OfType<MenuItem>().First().Header!;
-        await Until(() => actions.Children.OfType<Button>().Count(button => button.IsVisible) == ReactionCatalog.Main.Count + 1,
+        await Until(() => actions.Choices.Count(button => button.IsEffectivelyVisible) == ReactionCatalog.Main.Count &&
+            actions.MoreButton?.IsEffectivelyVisible == true,
             "Message menu opened with the entire reaction palette");
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            var toggle = actions.Children.OfType<Button>().Single(button => button.Tag == null);
+            var toggle = actions.MoreButton!;
             toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Expect(menu.IsOpen && actions.Children.OfType<Button>().Count(button => button.IsVisible) ==
-                ReactionCatalog.Main.Count + ReactionCatalog.More.Count + 1, "More reactions did not expand in the open menu");
+            Expect(menu.IsOpen && actions.Choices.All(button => button.IsEffectivelyVisible),
+                "More reactions did not expand in the open menu");
             menu.Close();
         });
         await Dispatcher.UIThread.InvokeAsync(() => vm.SelectedMessage = vm.Messages.First(m => !m.IsDeleted));
@@ -158,7 +159,13 @@ public static partial class Preview
             });
             await Task.Delay(160);
             await Shot(window, "mvp-pins-" + suffix);
-            await OnUiAsync(() => vm.OpenPinFromListCommand.ExecuteAsync(vm.PinList.First()));
+            await OnUiAsync(() =>
+            {
+                var button = shell.GetVisualDescendants().OfType<Button>().Single(control =>
+                    control.IsEffectivelyVisible && control.Command == vm.OpenPinFromListCommand &&
+                    Equals(control.CommandParameter, vm.PinList.First()));
+                return vm.OpenPinFromListCommand.ExecuteAsync(button.CommandParameter);
+            });
             Expect(!vm.ShowingPinnedMessages, "Pin did not return to conversation");
             await Dispatcher.UIThread.InvokeAsync(() => log.FindDescendantOfType<ScrollViewer>()!.ScrollToEnd());
             await Until(() => AtEnd(log), "Message history did not scroll to the latest message");

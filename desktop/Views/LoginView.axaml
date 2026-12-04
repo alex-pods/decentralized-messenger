@@ -5,21 +5,25 @@
              x:Class="MessengerDesktop.Views.LoginView">
 
 
-  <ScrollViewer Classes="dialogScroll" HorizontalScrollBarVisibility="Disabled" AllowAutoHide="False" ClipToBounds="True">
-    <Grid Margin="18,24">
-      <Border MaxWidth="408" HorizontalAlignment="Stretch" VerticalAlignment="Center" Classes="sheet" Padding="22">
+  <ScrollViewer x:Name="AuthScroll" Classes="dialogScroll" HorizontalScrollBarVisibility="Disabled" AllowAutoHide="False" ClipToBounds="True">
+    <Grid Margin="24,28">
+      <Border MaxWidth="352" HorizontalAlignment="Stretch" VerticalAlignment="Center">
         <StackPanel Spacing="0">
-          <StackPanel Orientation="Horizontal" Spacing="7" Margin="0,0,0,16">
-            <local:Glyph Data="{StaticResource IcBubble}" Width="17" Height="17" Foreground="{DynamicResource AccentBrush}"/>
-            <TextBlock Text="Messenger" FontSize="14" FontWeight="Medium" Classes="secondary" VerticalAlignment="Center"/>
-          </StackPanel>
-          <TextBlock Text="{Binding AuthTitle}" FontSize="25" FontWeight="SemiBold" HorizontalAlignment="Left" Margin="0,0,0,14"/>
+          <local:Glyph Data="{StaticResource IcBubble}" Width="23" Height="23" StrokeWidth="1.6"
+                       HorizontalAlignment="Left" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,12"/>
+          <TextBlock Text="{Binding AuthTitle}" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,18"/>
           <TextBlock Classes="field" Text="Логин"/>
-          <TextBox Text="{Binding Login}" Classes="authInput" AutomationProperties.Name="Логин" Margin="0,4,0,12"/>
+          <TextBox x:Name="LoginBox" Text="{Binding Login}" Classes="authInput" AutomationProperties.Name="Логин" Margin="0,5,0,0"
+                   IsReadOnly="{Binding IsReauthentication}" IsEnabled="{Binding !Busy}"
+                   Classes.invalid="{Binding LoginError, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                   KeyDown="OnLoginKeyDown"/>
+          <TextBlock Text="{Binding LoginError}" Classes="authError"
+                     IsVisible="{Binding LoginError, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
 
-          <TextBlock Classes="field" Text="Пароль"/>
-          <TextBox x:Name="PasswordBox" Classes="authInput" Margin="0,4,0,0"
-                   Text="{Binding Password}" PasswordChar="•" AutomationProperties.Name="Пароль">
+          <TextBlock Classes="field" Text="Пароль" Margin="0,12,0,0"/>
+          <TextBox x:Name="PasswordBox" Classes="authInput" Margin="0,5,0,0" IsEnabled="{Binding !Busy}"
+                   Text="{Binding Password}" PasswordChar="•" AutomationProperties.Name="Пароль"
+                   Classes.invalid="{Binding PasswordError, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
             <TextBox.InnerRightContent>
               <Button Classes="icon" Width="36" Height="36" Padding="7" Margin="0,0,4,0"
                       AutomationProperties.Name="Показать пароль"
@@ -37,12 +41,10 @@
             </TextBox.KeyBindings>
           </TextBox>
 
-          <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap"
-                     FontSize="13" Margin="0,8,0,0"
+          <TextBlock Text="{Binding PasswordError}" Classes="authError"
+                     IsVisible="{Binding PasswordError, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
+          <TextBlock Text="{Binding Error}" Classes="authError"
                      IsVisible="{Binding Error, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
-          <TextBlock Text="{Binding ConnectionError}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap"
-                     FontSize="13" Margin="0,8,0,0"
-                     IsVisible="{Binding ConnectionError, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
 
           <Button Classes="primary" Content="{Binding AuthAction}" HorizontalAlignment="Stretch" Margin="0,16,0,0"
                   Command="{Binding SubmitCommand}" MinHeight="42"
@@ -51,22 +53,23 @@
                   Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}"
                   IsEnabled="{Binding Busy, Converter={StaticResource Not}}"/>
 
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,14,0,0" Spacing="6"
+          <WrapPanel HorizontalAlignment="Left" Margin="0,10,0,0"
                       IsVisible="{Binding CanSwitchMode}">
-            <TextBlock Text="{Binding ModePrompt}" Classes="secondary" FontSize="14" VerticalAlignment="Center"/>
+            <TextBlock Text="{Binding ModePrompt}" Classes="secondary" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0"/>
             <Button Classes="link" Command="{Binding SwitchModeCommand}" Padding="0" MinHeight="28"
                     VerticalAlignment="Center"
                     IsEnabled="{Binding Busy, Converter={StaticResource Not}}">
               <TextBlock Text="{Binding ModeAction}" FontSize="14" TextDecorations="Underline"/>
             </Button>
-          </StackPanel>
+          </WrapPanel>
 
           <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,16,0,4"/>
 
           <Button Classes="disclosure" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                  Command="{Binding ToggleConnectionCommand}" Padding="0,8">
+                  Command="{Binding ToggleConnectionCommand}" Padding="8,7"
+                  AutomationProperties.Name="Настройки сервера">
             <Grid ColumnDefinitions="Auto,*,Auto">
-              <local:Glyph Data="{StaticResource IcGear}" Width="16" Height="16"
+              <local:Glyph Data="{StaticResource IcServer}" Width="16" Height="16"
                            Foreground="{DynamicResource LabelBrush}" VerticalAlignment="Center"/>
               <StackPanel Grid.Column="1" Margin="8,0,8,0" VerticalAlignment="Center" Spacing="3">
                 <TextBlock Text="Сервер" FontSize="14"/>
@@ -83,12 +86,15 @@
             </Grid>
           </Button>
 
-          <StackPanel Spacing="4" Margin="0,4,0,6" IsVisible="{Binding ShowConnection}">
-            <TextBlock Classes="field" Text="Сервер"/>
-            <TextBox Text="{Binding Server}" Classes="authInput" Watermark="https://…/messenger" AutomationProperties.Name="Адрес сервера"
+          <StackPanel Spacing="5" Margin="0,7,0,0" IsVisible="{Binding ShowConnection}">
+            <TextBlock Classes="field" Text="Адрес сервера"/>
+            <TextBox x:Name="ServerBox" Text="{Binding Server}" Classes="authInput" Watermark="https://…/messenger"
+                     AutomationProperties.Name="Адрес сервера" IsEnabled="{Binding !Busy}"
                      Classes.invalid="{Binding ConnectionError, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
-            <TextBlock Classes="caption" TextWrapping="Wrap" Margin="0,4,0,0"
-                       Text="Аккаунты разных серверов независимы."/>
+          </StackPanel>
+          <TextBlock x:Name="ServerProblem" Text="{Binding ConnectionError}" Classes="authError"
+                     IsVisible="{Binding ConnectionError, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
+          <StackPanel Margin="0,8,0,0" IsVisible="{Binding ShowConnection}">
             <Button Classes="secondary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                     IsVisible="{Binding CanRestoreSaved}" IsEnabled="{Binding !Busy}"
                     Command="{Binding RestoreSavedCommand}" Content="Подключить сохранённый аккаунт"/>

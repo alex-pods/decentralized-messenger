@@ -159,6 +159,9 @@ def main():
     deploy.add_argument('--project', help='Compatible Messenger .csproj path relative to repository')
     deploy.add_argument('--profile', choices=['current', 'legacy', 'v2'], default='current')
     deploy.add_argument('--antiflood', action='store_true', help='Enable the optional server-side send limit')
+    deploy.add_argument('--secret-chats', action='store_true', help='Enable Desktop secret chats (current profile)')
+    deploy.add_argument('--secret-retention-days', type=int, default=30, metavar='DAYS',
+                        help='Keep delivered secret ciphertext for 1–365 days (default: 30)')
     deploy.add_argument('--asset-source', help='HTTPS directory for optional assets (current profile)')
     deploy.add_argument('--port', type=int, default=18090, help='Backend TCP port (not the SSH port)')
     deploy.add_argument('--listen', choices=['127.0.0.1', '0.0.0.0'], default='127.0.0.1')
@@ -181,10 +184,15 @@ def main():
         print(json.dumps(ssh.call({'action': args.command, 'name': args.name, 'purge_data': getattr(args, 'purge_data', False)}), ensure_ascii=False, indent=2))
         return
     if not args.accept_build: raise ValueError('Review the selected branch and pass --accept-build; building executes its code locally')
+    if not 1 <= args.secret_retention_days <= 365:
+        parser.error('--secret-retention-days must be between 1 and 365')
+    if args.profile != 'current' and (args.secret_chats or args.secret_retention_days != 30):
+        parser.error('Secret Chat options require the current profile')
     name = args.name or instance_name(args.repo, args.branch)
     request = {'action': 'preflight', 'name': name, 'repo': args.repo, 'branch': args.branch,
                'port': args.port, 'listen': args.listen, 'path_base': args.path_base, 'profile': args.profile,
-               'antiflood': args.antiflood, 'asset_source': args.asset_source}
+               'antiflood': args.antiflood, 'asset_source': args.asset_source,
+               'secret_chats': args.secret_chats, 'secret_retention_days': args.secret_retention_days}
     info = ssh.call(request)
     with tempfile.TemporaryDirectory(prefix='messenger-deploy-') as directory:
         archive, revision = build(args, Path(directory), info['runtime'])

@@ -29,6 +29,9 @@ jobs:
       - name: Сборка проверок протокола
         run: dotnet build tests/ProtocolChecks/ProtocolChecks.csproj -c Release --nologo
 
+      - name: Проверки фоновых задач и хранения
+        run: dotnet run --project tests/BackendChecks/BackendChecks.csproj -c Release
+
       - name: Проверки автоматической подгрузки истории
         run: dotnet run --project tests/DesktopHistoryChecks/DesktopHistoryChecks.csproj -c Release
 

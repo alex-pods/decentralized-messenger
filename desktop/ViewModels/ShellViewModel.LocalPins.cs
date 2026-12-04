@@ -17,10 +17,22 @@ public partial class ShellViewModel
 {
     private readonly List<PinListItem> _stripPins = new();
     public ObservableCollection<PinListItem> PinList { get; } = new();
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(WorkspaceTitle))]
-    private bool _showingPinnedMessages;
+    public bool ShowingPinnedMessages => Workspace?.Page == WorkspacePage.Pins;
+    internal bool OpeningPinnedMessage { get; private set; }
 
-    public bool PinListEmpty => PinList.Count == 0;
+    private int _pinLoadVersion;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(PinListEmpty))]
+    private bool _pinsLoading;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(PinListEmpty))]
+    private string? _pinsLoadError;
+    public bool PinListEmpty => PinList.Count == 0 && !PinsLoading && PinsLoadError == null;
+
+    [RelayCommand]
+    Task RetryPins() => SelectedChat is { } chat && !PinsLoading ? LoadPins(chat, _openGen) : Task.CompletedTask;
+    public IReadOnlyList<PinListItem> SharedPins { get; private set; } = [];
+    public IReadOnlyList<PinListItem> DevicePins { get; private set; } = [];
+    public bool HasSharedPins => SharedPins.Count != 0;
+    public bool HasDevicePins => DevicePins.Count != 0;
     public bool CanPinLocally => _history != null && HasChat && SelectedMessage is { IsDeleted: false, IsNotStored: false };
     public string LocalPinActionLabel => SelectedChat != null && SelectedMessage != null &&
         ReadLocalPins().Any(p => p.ChatId == SelectedChat.Id && p.MessageId == SelectedMessage.Id)
@@ -60,6 +72,12 @@ public partial class ShellViewModel
         var index = _stripPins.FindIndex(pin => pin.MessageId == previous);
         _pinIndex = SelectedChat == null || index < 0 ? 0 : index;
         NotifyPinStrip();
+        SharedPins = PinList.Where(pin => !pin.Local).ToArray();
+        DevicePins = PinList.Where(pin => pin.Local).ToArray();
+        OnPropertyChanged(nameof(SharedPins));
+        OnPropertyChanged(nameof(DevicePins));
+        OnPropertyChanged(nameof(HasSharedPins));
+        OnPropertyChanged(nameof(HasDevicePins));
         OnPropertyChanged(nameof(PinListEmpty));
         OnPropertyChanged(nameof(LocalPinActionLabel));
     }
@@ -132,11 +150,14 @@ public partial class ShellViewModel
     {
         if (!HasChat) return;
         RefreshPinList();
-        ShowingPinnedMessages = true;
+        NavigateWorkspace(WorkspacePage.Pins);
     }
 
     [RelayCommand]
-    void ClosePinList() => ShowingPinnedMessages = false;
+    void ClosePinList()
+    {
+        if (ShowingPinnedMessages) BackWorkspace();
+    }
 
     [RelayCommand]
     void ToggleLocalPin()
@@ -166,8 +187,9 @@ public partial class ShellViewModel
     async Task OpenPinFromList(PinListItem pin)
     {
         if (SelectedChat is not { } chat) return;
-        ResetWorkspace();
-        ClosePinList();
+        OpeningPinnedMessage = true;
+        try { ResetWorkspace(); }
+        finally { OpeningPinnedMessage = false; }
         await JumpToMessage(chat, pin.MessageId, cyclePin: true);
     }
 

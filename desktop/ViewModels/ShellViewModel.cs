@@ -37,6 +37,7 @@ public partial class ShellViewModel : ObservableObject
     private bool _endingAccount;
 
     public event Action<bool>? ScrollToEnd;
+    public event Action? ConversationOpened;
     public event Action? HistoryPrepending;
     public event Action? HistoryPrepended;
 
@@ -61,7 +62,6 @@ public partial class ShellViewModel : ObservableObject
     private string _draft = "";
     [ObservableProperty] private bool _searching;
     [ObservableProperty] private string _searchHint = "";
-    private int _searchGeneration;
     [ObservableProperty] private string _searchQuery = "";
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CreateGroupCommand))]
@@ -138,6 +138,7 @@ public partial class ShellViewModel : ObservableObject
 
     partial void OnOverlayChanged(string value)
     {
+        if (value is not ("direct" or "group")) CancelPeopleSearch();
         if (value != "images") ClearImagePreviews();
         if (value != ImageComposerOverlay) CloseImageComposer();
         ForwardSource = value == "forward" && CanForward ? SelectedMessage : null;
@@ -230,12 +231,12 @@ public partial class ShellViewModel : ObservableObject
         });
         _ = _live.RunAsync();
         _ = ReloadChats();
+        StartSecretChats();
     }
 
     [RelayCommand] void CloseOverlay()
     {
-        ++_searchGeneration;
-        Searching = false;
+        CancelPeopleSearch();
         Overlay = "";
         Error = null;
     }
@@ -257,6 +258,8 @@ public partial class ShellViewModel : ObservableObject
     {
         if (_closed) return;
         _closed = true;
+        _secretUpdates?.Cancel();
+        CancelPeopleSearch();
         ClearImagePreviews();
         CancelHistoryLoad();
         _live.SessionRevoked -= _sessionRevokedHandler;
@@ -284,8 +287,7 @@ public partial class ShellViewModel : ObservableObject
 
     void ResetSearch()
     {
-        ++_searchGeneration;
-        Searching = false;
+        CancelPeopleSearch();
         SearchHint = "";
         Error = null;
         SearchQuery = "";

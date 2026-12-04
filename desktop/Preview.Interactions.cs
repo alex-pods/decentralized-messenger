@@ -6,6 +6,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Avalonia.Controls.Presenters;
 using MessengerDesktop.Settings;
 using MessengerDesktop.Views;
 
@@ -29,6 +30,13 @@ public static partial class Preview
             search.Text = "  орлов    МАКСИМ ";
         });
         await Until(() => list.Items.Count == 1 && ReferenceEquals(list.Items[0], peer), "Multiword chat filter failed");
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            var origin = vm.SelectedChat?.Id;
+            PressKey(search, Key.Enter);
+            Expect(vm.SelectedChat?.Id == origin && search.Text == "  орлов    МАКСИМ ",
+                "Enter opened a chat from an unselected name result");
+        });
         await Dispatcher.UIThread.InvokeAsync(() => search.Text = "@" + peer.Tag);
         await Until(() => list.Items.Count == 1 && ReferenceEquals(list.Items[0], peer), "Tag chat filter failed");
         await Shot(window, "audit-search-tag");
@@ -59,6 +67,12 @@ public static partial class Preview
         await guest.UpdateProfile("Саша Ветров", null);
         var guestId = (await guest.GetMe()).Id;
         var prefix = tag[..^3].ToUpperInvariant();
+        using var similar = new MessengerClient(Server!);
+        var similarTag = tag[..^3] + "z9z";
+        await similar.Register(similarTag, "temporary-password");
+        await similar.Login(similarTag, "temporary-password");
+        await similar.UpdateProfile("Второй результат", null);
+        var similarId = (await similar.GetMe()).Id;
         Expect((await api.Search(prefix)).All(user => user.Id != guestId), "Legacy tag search should remain exact");
         Expect((await api.Search(prefix, prefix: true)).Any(user => user.Id == guestId), "Tag prefix search did not find a visible profile");
         Expect((await api.Search("au_it", prefix: true)).All(user => user.Id != guestId), "Tag prefix treated underscore as a wildcard");
@@ -68,10 +82,32 @@ public static partial class Preview
             search.Text = "@wrongtag";
             search.Text = "@" + prefix;
         });
-        await Until(() => people.Items.OfType<UserCardDto>().Any(user => user.Id == guestId), "Sidebar prefix search did not find a new contact");
+        await Until(() => people.Items.OfType<UserCardDto>().Count(user => user.Id == guestId || user.Id == similarId) == 2,
+            "Sidebar prefix search did not find both contacts");
         await Shot(window, "audit-search-new-contact");
         await Dispatcher.UIThread.InvokeAsync(() =>
-            search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter }));
+        {
+            search.Focus();
+            var origin = vm.SelectedChat?.Id;
+            PressKey(search, Key.Enter);
+            Expect(vm.SelectedChat?.Id == origin && search.Text == "@" + prefix,
+                "Enter opened an ambiguous directory result");
+            var presenter = search.GetVisualDescendants().OfType<TextPresenter>().Single();
+            presenter.PreeditText = "編集中";
+            PressKey(search, Key.Down);
+            Expect(search.IsFocused, "Search interrupted IME composition");
+            presenter.PreeditText = null;
+            PressKey(search, Key.Down);
+            var focused = window.FocusManager?.GetFocusedElement() as Button;
+            Expect(focused?.DataContext is UserCardDto first && first.Id == guestId, "Down did not focus the first result");
+            PressKey(focused!, Key.Down);
+            focused = window.FocusManager?.GetFocusedElement() as Button;
+            Expect(focused?.DataContext is UserCardDto second && second.Id == similarId, "Down did not advance to the second result");
+            PressKey(focused!, Key.Up);
+            focused = window.FocusManager?.GetFocusedElement() as Button;
+            Expect(focused?.DataContext is UserCardDto chosen && chosen.Id == guestId, "Up did not restore the chosen result");
+            PressKey(focused!, Key.Enter);
+        });
         await Until(() => vm.SelectedChat?.AvatarUserId == guestId && string.IsNullOrEmpty(search.Text), "Search result did not open the new direct chat");
         await Dispatcher.UIThread.InvokeAsync(() => search.Text = "@" + tag);
         await Until(() => list.Items.OfType<ChatItem>().SingleOrDefault()?.AvatarUserId == guestId &&
@@ -94,11 +130,20 @@ public static partial class Preview
             vm.SearchQuery = "@wrongtag";
             vm.SearchQuery = " @" + prefix + " ";
         });
-        await Until(() => vm.SearchResults.SingleOrDefault()?.Id == guestId, "Debounced tag lookup did not show current user");
+        await Until(() => !vm.Searching && vm.SearchResults.Any(user => user.Id == guestId), "Debounced tag lookup did not show current user");
         await Shot(window, "audit-people-search");
         await Dispatcher.UIThread.InvokeAsync(() =>
-            shell.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PersonTag" && box.IsEffectivelyVisible)
-                .RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter }));
+        {
+            var personTag = shell.GetVisualDescendants().OfType<TextBox>()
+                .Single(box => box.Name == "PersonTag" && box.IsEffectivelyVisible);
+            personTag.Focus();
+            PressKey(personTag, Key.Enter);
+            Expect(vm.OverlayOpen, "The new chat picker opened a prefix match without explicit selection");
+            PressKey(personTag, Key.Down);
+            Expect(window.FocusManager?.GetFocusedElement() is Button { DataContext: UserCardDto person } && person.Id == guestId,
+                "The new chat picker did not focus the chosen user");
+            PressKey((Control)window.FocusManager!.GetFocusedElement()!, Key.Enter);
+        });
         await Until(() => !vm.OverlayOpen && vm.SelectedChat?.AvatarUserId == guestId,
             "Enter did not open the user selected by the direct chat dialog");
         await guest.UpdateProfile(null, null, false);
@@ -106,6 +151,8 @@ public static partial class Preview
         var strangerLogin = "stranger" + Guid.NewGuid().ToString("N")[..8];
         await stranger.Register(strangerLogin, "preview-check-password");
         await stranger.Login(strangerLogin, "preview-check-password");
+        var strangerId = (await stranger.GetMe()).Id;
+        await stranger.UpdateProfile(null, null, false);
         foreach (var (query, isPrefix) in new[] { (tag, false), (prefix, true) })
         {
             Expect((await stranger.Search(query, prefix: isPrefix)).All(user => user.Id != guestId),
@@ -116,9 +163,16 @@ public static partial class Preview
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             vm.ShowDirectCommand.Execute(null);
-            vm.SearchQuery = tag;
+            vm.SearchQuery = "ВЕТРОВ Саша";
         });
-        await Until(() => vm.SearchResults.Any(user => user.Id == guestId), "Private tag lookup omitted a known contact");
+        await Until(() => vm.SearchResults.OfType<UserCardDto>().SingleOrDefault()?.Id == guestId,
+            "New direct chat did not match the known private contact by name");
+        await Dispatcher.UIThread.InvokeAsync(() => vm.SearchQuery = "@" + tag);
+        await Until(() => !vm.Searching && vm.SearchResults.Count(user => user.Id == guestId) == 1,
+            "Private tag lookup omitted a known contact or duplicated the local match");
+        await Dispatcher.UIThread.InvokeAsync(() => vm.SearchQuery = "@" + strangerLogin);
+        await Until(() => !vm.Searching && vm.SearchHint.Length != 0 && vm.SearchResults.All(user => user.Id != strangerId),
+            "The new chat picker exposed an unknown private tag");
         await Dispatcher.UIThread.InvokeAsync(() => vm.CloseOverlayCommand.Execute(null));
 
         var group = await api.CreateGroup("Проверка событий", []);
@@ -180,9 +234,9 @@ public static partial class Preview
             vm.SelectedChat = vm.Chats.First(chat => !chat.IsGroup);
             vm.SelectedChat = vm.Chats.Single(chat => chat.Id == group);
         });
-        await Until(() => vm.Timeline.OfType<GroupActivityLine>().Count() == 30 && vm.HasOlderTimeline,
+        await Until(() => !vm.IsOpeningChat && vm.Timeline.OfType<GroupActivityLine>().Count() >= 30,
             "Group did not show its most recent event page after reopening");
-        await OnUiAsync(() => vm.LoadOlderAsync());
+        await Dispatcher.UIThread.InvokeAsync(() => log.FindDescendantOfType<ScrollViewer>()!.ScrollToHome());
         await Until(() => vm.Timeline.OfType<GroupActivityLine>().Select(line => line.Event.Id).Distinct().Count() == 32 &&
             !vm.HasOlderTimeline, "Older group events did not appear in the same timeline");
         await Dispatcher.UIThread.InvokeAsync(() =>
@@ -266,11 +320,18 @@ public static partial class Preview
         var emptyTop = await Dispatcher.UIThread.InvokeAsync(() => heading.TranslatePoint(new Point(), shell)!.Value.Y);
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            search.Clear();
+            PressKey(search, Key.Enter);
+            Expect(recipients.SelectedItem == null && !send.IsEnabled, "Enter selected an arbitrary forwarding recipient");
             search.Text = "ОРЛОВ Максим";
-            search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            PressKey(search, Key.Down);
         });
         await Until(() => (recipients.SelectedItem as ChatItem)?.Id == target.Id && send.IsEnabled,
             "Keyboard search did not select the correct recipient");
+        await Dispatcher.UIThread.InvokeAsync(() => PressKey(recipients, Key.Enter));
+        await OnUiAsync(() => vm.ReloadChatsCommand.ExecuteAsync(null));
+        await Until(() => (recipients.SelectedItem as ChatItem)?.Id == target.Id && send.IsEnabled,
+            "A chat list refresh cleared the chosen forwarding recipient");
         await Dispatcher.UIThread.InvokeAsync(() =>
             Expect(Math.Abs(heading.TranslatePoint(new Point(), shell)!.Value.Y - emptyTop) <= 1,
                 "Filtering moved the heading of the forward dialog"));
@@ -323,7 +384,11 @@ public static partial class Preview
         await Until(() => (recipients.SelectedItem as ChatItem)?.Id == target.Id &&
                           (send.CommandParameter as ChatItem)?.Id == target.Id && send.IsEnabled,
             "Tag selection did not bind to the send action");
-        await OnUiAsync(() => vm.ForwardToCommand.ExecuteAsync(send.CommandParameter));
+        await OnUiAsync(() =>
+        {
+            var recipient = send.CommandParameter;
+            return Task.WhenAll(vm.ForwardToCommand.ExecuteAsync(recipient), vm.ForwardToCommand.ExecuteAsync(recipient));
+        });
         var forwarded = (await api.GetMessages(target.Id)).Where(item => item.Sequence > before.Last().Sequence).ToArray();
         Expect(forwarded is [{ ForwardedFrom: not null }], "Expected one forwarded message with attribution");
         await Until(() => !vm.OverlayOpen, "Forward picker stayed open after confirmation");
@@ -399,17 +464,21 @@ public static partial class Preview
         {
             await Dispatcher.UIThread.InvokeAsync(() => Resize(window, width));
             await Until(() => Math.Abs(shell.Bounds.Width - width) < 2 && sidebar.IsEffectivelyVisible == sidebarVisible &&
-                Math.Abs(composer.Bounds.Width - (pane.Bounds.Width - 28)) < 2, $"The composer did not fill the chat area at {width}");
+                Math.Abs(composer.Bounds.Width - pane.Bounds.Width) < 2, $"The composer did not fill the chat area at {width}");
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 var row = log.GetVisualDescendants().OfType<Grid>().First(control => control.Classes.Contains("messageRow"));
-                foreach (var control in new Control[] { headerContent, row, composer })
+                foreach (var control in new Control[] { headerContent, row })
                 {
                     var left = control.TranslatePoint(default, pane)!.Value.X;
                     var right = pane.Bounds.Width - left - control.Bounds.Width;
                     Expect(left is >= 12 and <= 16 && right is >= 12 and <= 32,
                         $"{control.Name ?? "Message row"} does not span the chat area at {width}");
                 }
+                var input = shell.FindControl<TextBox>("ComposerInput")!;
+                var x = input.TranslatePoint(default, pane)!.Value.X;
+                Expect(x >= 40 && x + input.Bounds.Width < pane.Bounds.Width - 36,
+                    $"The input overlaps the permanent composer actions at {width}");
             });
         }
         await Shot(window, "audit-full-width-chat-wide");
@@ -424,6 +493,9 @@ public static partial class Preview
         target.RaiseEvent(new PointerPressedEventArgs(target, pointer, root, position, 1,
             new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None));
     }
+
+    static void PressKey(Control target, Key key, KeyModifiers modifiers = KeyModifiers.None) =>
+        target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers });
 
     static async Task ExpectActivityDenied(MessengerClient api, string path)
     {

@@ -96,6 +96,15 @@ class DeployTests(unittest.TestCase):
             with self.subTest(source=source), self.assertRaises(ValueError):
                 remote.validate({**req, 'asset_source': source})
 
+    def test_secret_chat_options(self):
+        req = {'action': 'preflight', 'name': 'test', 'port': 18090, 'listen': '127.0.0.1',
+               'path_base': '', 'profile': 'current', 'secret_chats': True, 'secret_retention_days': 30}
+        remote.validate(req)
+        for invalid in [{'secret_chats': 'true'}, {'secret_retention_days': True},
+                        {'secret_retention_days': 0}, {'secret_retention_days': 366}, {'profile': 'legacy'}]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                remote.validate({**req, **invalid})
+
     def test_failed_readiness_removes_only_created_container_and_keeps_volume(self):
         with tempfile.TemporaryDirectory() as directory:
             archive=Path(directory)/'bundle'; archive.write_bytes(b'fake')

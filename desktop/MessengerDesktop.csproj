@@ -16,6 +16,7 @@
   <ItemGroup>
     <Compile Include="../backend/Infrastructure/EntityIds.cs" Link="EntityIds.cs" />
     <Compile Include="../backend/Infrastructure/ServerIdentityProof.cs" Link="ServerIdentityProof.cs" />
+    <Compile Include="../backend/Infrastructure/SecretChatWire.cs" Link="SecretChatWire.cs" />
     <InternalsVisibleTo Include="AntispamChecks" />
     <InternalsVisibleTo Include="ServerIdentityChecks" />
     <InternalsVisibleTo Include="DesktopHistoryChecks" />
@@ -27,6 +28,11 @@
     <AvaloniaResource Include="Assets\Twemoji\*.png" />
     <Content Include="Assets\Twemoji\LICENSE-GRAPHICS" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Twemoji\NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(SecretChatNativeLibrary)' != ''">
+    <Content Include="$(SecretChatNativeLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

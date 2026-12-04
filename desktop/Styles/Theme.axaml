@@ -38,11 +38,6 @@
     <Setter Property="Width" Value="20"/>
     <Setter Property="Height" Value="20"/>
   </Style>
-  <Style Selector="Border.sidebar">
-    <Setter Property="Background" Value="{DynamicResource RaisedBrush}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
-    <Setter Property="BorderThickness" Value="0,0,1,0"/>
-  </Style>
   <Style Selector="Border.screen, Border.deck">
     <Setter Property="Background" Value="{DynamicResource ChassisBrush}"/>
   </Style>
@@ -53,23 +48,6 @@
   <Style Selector="Border.avatar.groupAvatar">
     <Setter Property="CornerRadius" Value="10"/>
   </Style>
-  <Style Selector="Border.bubble">
-    <Setter Property="Background" Value="{DynamicResource BubbleTheirs}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource BubbleTheirsEdge}"/>
-    <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="CornerRadius" Value="5,10,10,10"/>
-  </Style>
-  <Style Selector="Border.bubble.mine">
-    <Setter Property="CornerRadius" Value="10,5,10,10"/>
-    <Setter Property="Background" Value="{DynamicResource BubbleMine}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource BubbleMineEdge}"/>
-  </Style>
-  <Style Selector="Border.historyLabel">
-    <Setter Property="Background" Value="{DynamicResource RaisedBrush}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
-    <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="HorizontalAlignment" Value="Center"/>
-  </Style>
   <Style Selector="Button.messageAvatar">
     <Setter Property="Padding" Value="0"/>
     <Setter Property="Background" Value="Transparent"/>
@@ -79,13 +57,6 @@
     <Setter Property="VerticalAlignment" Value="Stretch"/>
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
     <Setter Property="VerticalContentAlignment" Value="Stretch"/>
-  </Style>
-  <Style Selector="Border.composer">
-    <Setter Property="Background" Value="{DynamicResource RaisedBrush}"/>
-    <Setter Property="CornerRadius" Value="9"/>
-    <Setter Property="Padding" Value="5"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
-    <Setter Property="BorderThickness" Value="1"/>
   </Style>
   <Style Selector="Button.replyCard">
     <Setter Property="Background" Value="{DynamicResource QuoteFill}"/>
@@ -201,6 +172,12 @@
     <Setter Property="Background" Value="{DynamicResource RaisedBrush}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource InputOutlineBrush}"/>
   </Style>
+  <Style Selector="TextBlock.authError">
+    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+    <Setter Property="Margin" Value="0,6,0,0"/>
+  </Style>
   <Style Selector="TextBox.invalid /template/ Border#PART_BorderElement">
     <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
   </Style>
@@ -265,19 +242,6 @@
   <Style Selector="ListBox">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
-  </Style>
-  <Style Selector="ListBox.sidebar ListBoxItem">
-    <Setter Property="Padding" Value="8,5"/>
-    <Setter Property="Margin" Value="8,1"/>
-    <Setter Property="CornerRadius" Value="5"/>
-    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-  </Style>
-  <Style Selector="ListBox.sidebar ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource AccentFill}"/>
-    <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
-  </Style>
-  <Style Selector="ListBox.sidebar ListBoxItem:pointerover:not(:selected) /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource HoverFill}"/>
   </Style>
   <Style Selector="ListBox.log ListBoxItem, ListBox.plain ListBoxItem">
     <Setter Property="Padding" Value="0"/>
@@ -372,11 +336,6 @@
     <Setter Property="Padding" Value="10,7"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="6"/>
-  </Style>
-  <Style Selector="ListBox.sidebar ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource AccentFill}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-    <Setter Property="BorderThickness" Value="2,0,0,0"/>
   </Style>
 
   <Style Selector="TextBlock.deleted"><Setter Property="FontStyle" Value="Italic"/><Setter Property="Foreground" Value="{DynamicResource LabelBrush}"/></Style>

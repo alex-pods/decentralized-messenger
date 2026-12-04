@@ -2,7 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace MessengerDesktop;
 
-public enum WorkspacePage { Account, Members, Contact, Settings, Appearance }
+public enum WorkspacePage { Account, Accounts, Members, Invite, Contact, Settings, Appearance, Pins, SecretChats, SecretInvite, SecretRoom }
 
 public sealed class WorkspaceRoute(WorkspacePage page, string? userId = null, string? section = null)
 {
@@ -14,16 +14,22 @@ public sealed class WorkspaceRoute(WorkspacePage page, string? userId = null, st
 public partial class ShellViewModel
 {
     readonly Stack<WorkspaceRoute> _workspaceHistory = new();
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(WorkspaceTitle))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(WorkspaceTitle), nameof(ShowingPinnedMessages))]
     WorkspaceRoute? _workspace;
 
-    public string WorkspaceTitle => ShowingPinnedMessages ? "Закреплённые сообщения" : Workspace?.Page switch
+    public string WorkspaceTitle => Workspace?.Page switch
     {
         WorkspacePage.Account => ProfileEditing ? "Редактирование профиля" : "Мой аккаунт",
-        WorkspacePage.Members => ChatTitle,
+        WorkspacePage.Accounts => "Аккаунты",
+        WorkspacePage.Members => IsGroup ? "Группа" : "Сведения о чате",
+        WorkspacePage.Invite => "Добавить участника",
         WorkspacePage.Contact => "Профиль",
+        WorkspacePage.Pins => "Закреплённые сообщения",
         WorkspacePage.Settings => "Настройки",
         WorkspacePage.Appearance => "Оформление",
+        WorkspacePage.SecretChats => "Секретные чаты",
+        WorkspacePage.SecretInvite => "Новый секретный чат",
+        WorkspacePage.SecretRoom => "Секретный чат",
         _ => ""
     };
 
@@ -59,5 +65,14 @@ public partial class ShellViewModel
         if (HasWorkspacePage(WorkspacePage.Account) && ProfileEditing) ResetProfileDraft();
         _workspaceHistory.Clear();
         Workspace = null;
+    }
+
+    partial void OnWorkspaceChanged(WorkspaceRoute? oldValue, WorkspaceRoute? newValue)
+    {
+        if (oldValue?.Page == WorkspacePage.Invite && newValue?.Page != WorkspacePage.Invite)
+        {
+            InviteCandidate = null;
+            ResetSearch();
+        }
     }
 }

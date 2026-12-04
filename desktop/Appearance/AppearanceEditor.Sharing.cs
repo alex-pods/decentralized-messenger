@@ -12,17 +12,14 @@ public sealed partial class AppearanceEditor
     readonly string? _owner;
     ThemeShare? _remote;
     readonly TextBox _themeLink = new() { Name = "ThemeLink", Watermark = "https://…/themes/…" };
-    readonly TextBlock _exchangeStatus = new() { Name = "ThemeExchangeStatus", TextWrapping = TextWrapping.Wrap, Classes = { "caption" }, IsVisible = false };
+    readonly TextBlock _fileStatus = TransferStatus("ThemeFileStatus");
+    readonly TextBlock _exchangeStatus = TransferStatus("ThemeExchangeStatus");
     readonly Button _updateShared = new() { Content = "Обновить опубликованную", Classes = { "secondaryAction" }, IsVisible = false };
     StackPanel _exchange = null!;
 
     Control SharingControls()
     {
         _exchange = new StackPanel { Name = "ThemeSharing", Spacing = 10 };
-        _exchangeStatus.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == TextBlock.TextProperty) _exchangeStatus.IsVisible = !string.IsNullOrEmpty(_exchangeStatus.Text);
-        };
         _themeLink.TextChanged += (_, _) =>
         {
             if (_remote != null && _themeLink.Text?.Trim().TrimEnd('/') != _api?.ServerBase + "/themes/" + _remote.Id)
@@ -31,33 +28,39 @@ public sealed partial class AppearanceEditor
                 _updateShared.IsVisible = false;
             }
         };
-        _exchange.Children.Add(new TextBlock { Text = "Обмен темами", FontWeight = FontWeight.SemiBold });
-        _exchange.Children.Add(new TextBlock { Text = "Фон остаётся на этом устройстве и не входит в тему при обмене.", Classes = { "caption" }, TextWrapping = TextWrapping.Wrap });
-        _exchange.Children.Add(new TextBlock { Text = "Файл", Classes = { "field" } });
+        _exchange.Children.Add(new TextBlock { Text = "Файл темы", FontWeight = FontWeight.SemiBold });
         var actions = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*") };
         var import = new Button { Content = "Импорт файла", Classes = { "secondaryAction" }, HorizontalAlignment = HorizontalAlignment.Stretch };
         var export = new Button { Content = "Экспорт файла", Classes = { "secondaryAction" }, HorizontalAlignment = HorizontalAlignment.Stretch };
         import.Click += async (_, _) => await Transfer(async () =>
         {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Импорт темы", AllowMultiple = false,
+            var files = await OpenFiles(new FilePickerOpenOptions { Title = "Импорт темы", AllowMultiple = false,
                 FileTypeFilter = new[] { new FilePickerFileType("Тема Messenger") { Patterns = new[] { "*.json" } } } });
-            if (files.Count == 0) { _exchangeStatus.Text = ""; return; }
-            await using var stream = await files[0].OpenReadAsync();
+            if (files.Count == 0) { _fileStatus.Text = ""; return; }
+            using var selected = files[0];
+            await using var stream = await selected.OpenReadAsync();
             var theme = ThemeExchange.Parse(await ThemeExchange.ReadBounded(stream));
             if (_closed) return;
             _remote = null; _updateShared.IsVisible = false; _themeLink.Text = ""; Load(theme); ThemeSettings.Apply(theme);
-            _exchangeStatus.Text = "Предпросмотр импортированной темы. Нажмите «Применить», чтобы сохранить.";
-        });
+            _fileStatus.Text = "Тема загружена. Чтобы сохранить, нажмите «Применить».";
+        }, _fileStatus);
         export.Click += async (_, _) => await Transfer(async () =>
         {
             var data = ThemeExchange.Export(ThemeSettings.Current);
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title = "Экспорт темы", SuggestedFileName = "messenger-theme.json", DefaultExtension = "json" });
-            if (file == null) { _exchangeStatus.Text = ""; return; }
+            using var file = await SaveFile(new FilePickerSaveOptions
+            {
+                Title = "Экспорт темы", SuggestedFileName = "messenger-theme.json", DefaultExtension = "json",
+                FileTypeChoices = [new FilePickerFileType("Тема Messenger") { Patterns = ["*.json"] }],
+                ShowOverwritePrompt = true
+            });
+            if (file == null) { _fileStatus.Text = ""; return; }
             await using var stream = await file.OpenWriteAsync(); stream.SetLength(0); await stream.WriteAsync(data);
-            _exchangeStatus.Text = "Файл темы сохранён.";
-        });
+            _fileStatus.Text = "Файл темы сохранён.";
+        }, _fileStatus);
         Grid.SetColumn(export, 2);
         actions.Children.Add(import); actions.Children.Add(export); _exchange.Children.Add(actions);
+        _exchange.Children.Add(_fileStatus);
+        _exchange.Children.Add(new TextBlock { Text = "Свой фон хранится отдельно на устройстве.", Classes = { "caption" }, TextWrapping = TextWrapping.Wrap });
         var load = new Button { Content = "Загрузить тему", Classes = { "secondaryAction" }, HorizontalAlignment = HorizontalAlignment.Stretch,
             FontSize = 13, Padding = new Thickness(6, 8), IsEnabled = false };
         Avalonia.Automation.AutomationProperties.SetName(load, "Загрузить тему по ссылке");
@@ -103,7 +106,8 @@ public sealed partial class AppearanceEditor
             if (Clipboard == null) throw new InvalidOperationException("Буфер обмена недоступен.");
             await Clipboard.SetTextAsync(uri.AbsoluteUri); _exchangeStatus.Text = "Ссылка скопирована.";
         });
-        _exchange.Children.Add(new TextBlock { Text = "Ссылка на сервере", Classes = { "field" }, Margin = new Thickness(0, 4, 0, 0) });
+        _exchange.Children.Add(new Border { Classes = { "workspaceDivider" }, Margin = new Thickness(0, 2, 0, 2) });
+        _exchange.Children.Add(new TextBlock { Text = "Ссылка на тему", FontWeight = FontWeight.SemiBold });
         _exchange.Children.Add(_themeLink);
         Avalonia.Automation.AutomationProperties.SetName(_themeLink, "Ссылка на тему");
         var links = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*") };
@@ -116,11 +120,24 @@ public sealed partial class AppearanceEditor
         _exchange.Children.Add(_exchangeStatus);
         return _exchange;
     }
-    async Task Transfer(Func<Task> action)
+    static TextBlock TransferStatus(string name)
     {
-        _exchange.IsEnabled = false; _exchangeStatus.Text = "Подождите…";
+        var status = new TextBlock { Name = name, TextWrapping = TextWrapping.Wrap, Classes = { "caption" }, IsVisible = false };
+        status.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBlock.TextProperty) status.IsVisible = !string.IsNullOrEmpty(status.Text);
+        };
+        return status;
+    }
+
+    async Task Transfer(Func<Task> action, TextBlock? status = null)
+    {
+        status ??= _exchangeStatus;
+        if (!_exchange.IsEnabled || _closed) return;
+        _exchange.IsEnabled = false;
+        status.Text = "Подождите…";
         try { await action(); }
-        catch (Exception ex) { if (!_closed) _exchangeStatus.Text = ex switch
+        catch (Exception ex) { if (!_closed) status.Text = ex switch
             {
                 ApiException { Code: "theme_limit" } => "Достигнут лимит публикаций. Можно обновить существующую тему или передать её файлом.",
                 ApiException { Status: 409 } => "Тема была изменена. Откройте ссылку заново перед обновлением.",

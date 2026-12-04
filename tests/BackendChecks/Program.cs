@@ -22,6 +22,8 @@ if (socket.Closes != 1 || socket.ConcurrentClose || socket.CloseStatus != (WebSo
     throw new Exception("Requested close was not serialized after the active send");
 Console.WriteLine("PASS WebSocket close waits for the active writer and preserves the close code");
 
+await SecretRetentionCheck.Run();
+
 sealed class RecordingSocket : WebSocket
 {
     public int Sent;

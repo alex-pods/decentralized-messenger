@@ -21,6 +21,7 @@ public partial class App : Application
                 AccountStore.FilePath = Path.Combine(Preview.OutDir, "test-accounts.json");
                 LocalPinStore.DirectoryPath = Path.Combine(Preview.OutDir, "test-pins");
                 LocalHistoryStore.DirectoryPath = Path.Combine(Preview.OutDir, "test-history");
+                SecretChats.SecretVault.DirectoryPath = Path.Combine(Preview.OutDir, "test-secret-vault");
                 Appearance.WallpaperSettings.DirectoryPath = Path.Combine(Preview.OutDir, "test-wallpapers");
                 ServerTrustStore.TestFilePath = Path.Combine(Preview.OutDir, "test-server-trust.json");
             }

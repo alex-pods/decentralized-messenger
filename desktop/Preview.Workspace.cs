@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -93,8 +94,57 @@ public static partial class Preview
             vm.Draft == "Черновик остаётся в переписке" && vm.ReplyTo?.Id == quote.Id &&
             draft.SelectionStart == 3 && draft.SelectionEnd == 9,
             "Back did not restore scroll, draft, reply or selection");
+        await Dispatcher.UIThread.InvokeAsync(() => Resize(window, 360));
+        await Until(() => !sidebar.IsEffectivelyVisible && log.IsEffectivelyVisible, "Compact conversation did not return");
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            log.FindDescendantOfType<ScrollViewer>()!.Offset = new Vector(0, 90);
+            draft.Focus();
+        }, DispatcherPriority.ContextIdle);
+        foreach (var route in new[] { WorkspacePage.Contact, WorkspacePage.Pins, WorkspacePage.Account })
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (route == WorkspacePage.Pins) vm.ShowPinListCommand.Execute(null);
+                else vm.NavigateWorkspace(route, route == WorkspacePage.Contact ? chat.AvatarUserId : null);
+            });
+            await Until(() => vm.Workspace?.Page == route && workspace.IsEffectivelyVisible && !log.IsEffectivelyVisible,
+                $"Compact {route} did not replace the conversation");
+            if (route == WorkspacePage.Account)
+            {
+                var profile = shell.GetVisualDescendants().OfType<Views.Dialogs.ProfileEditor>().Single();
+                await Dispatcher.UIThread.InvokeAsync(() => profile.FindControl<Button>("ManageAccounts")!
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+                await Until(() => vm.Workspace?.Page == WorkspacePage.Accounts, "Accounts did not open on its own page");
+                await Dispatcher.UIThread.InvokeAsync(() => back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+                await Until(() => profile.IsEffectivelyVisible, "Back did not return from accounts to the profile");
+                var name = profile.FindControl<TextBox>("ProfileName")!;
+                var search = shell.FindControl<TextBox>("ChatSearch")!;
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    profile.FindControl<Button>("EditProfile")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    name.Text = "Несохранённое имя";
+                    name.Focus();
+                    PressKey(name, Key.K, KeyModifiers.Control);
+                });
+                await Until(() => search.IsFocused && vm.Workspace?.Page == WorkspacePage.Account && vm.ProfileEditing,
+                    "Ctrl+K closed the profile in a narrow window instead of revealing search");
+                await Dispatcher.UIThread.InvokeAsync(() => PressKey(search, Key.Escape));
+                await Until(() => profile.IsEffectivelyVisible && name.IsFocused && name.Text == "Несохранённое имя",
+                    "Escape from search did not restore the pending profile edit and focus");
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                    profile.FindControl<Button>("CancelEdit")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+            }
+            await Dispatcher.UIThread.InvokeAsync(() => back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+            await Until(() => vm.Workspace == null && log.IsEffectivelyVisible &&
+                Math.Abs(log.FindDescendantOfType<ScrollViewer>()!.Offset.Y - 90) < 2 &&
+                vm.Draft == "Черновик остаётся в переписке" && vm.ReplyTo?.Id == quote.Id &&
+                draft.SelectionStart == 3 && draft.SelectionEnd == 9,
+                $"Back from compact {route} did not restore scroll, draft, reply or selection");
+        }
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            Resize(window, 1180);
             vm.CancelComposeCommand.Execute(null);
             vm.Draft = "";
         });

@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MessengerDesktop.Appearance;
@@ -44,6 +46,11 @@ public static partial class Preview
             Expect(PinPosition() is { } position && Math.Abs(position - originalPosition) < 3,
                 "Incoming message moved the old pin out of its original position");
             await Shot(window, "integration-old-pin");
+            var latest = senderShell.FindControl<Button>("LatestMessages")!;
+            await Until(() => latest.IsEffectivelyVisible, "Jump to latest is hidden while reading old messages");
+            latest.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Until(() => !latest.IsEffectivelyVisible && scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y < 3,
+                "Jump to latest did not return to the bottom");
             Console.WriteLine("PASS two Desktop clients: old personal pin stays in place on incoming message");
 
             vm.Draft = IntegrationPhotoCaption;
@@ -134,6 +141,46 @@ public static partial class Preview
         Expect(ReferenceEquals(window.DataContext, original) && original.SelectedChat?.Id == chatId &&
             original.Draft == "Черновик первого аккаунта", "Cancelling reauthentication lost the original conversation");
 
+        foreach (var theme in ThemeSettings.Presets.Take(2))
+        {
+            var mode = theme.Dark ? "dark" : "light";
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                ThemeSettings.Apply(theme);
+                Resize(window, 360);
+                window.Height = window.MinHeight;
+                original.NavigateWorkspace(WorkspacePage.Accounts);
+            });
+            await Until(() => window.GetVisualDescendants().OfType<Views.Dialogs.AccountsPage>().SingleOrDefault() is { } accountPage &&
+                accountPage.IsEffectivelyVisible && window.ClientSize.Height <= window.MinHeight + 1 &&
+                accountPage.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                    text.Text == "Требуется вход" && text.IsEffectivelyVisible), "Expired account is missing from the compact accounts page");
+            await Shot(window, $"integration-accounts-{mode}-short");
+            var add = window.GetVisualDescendants().OfType<Button>()
+                .Single(button => AutomationProperties.GetName(button) == "Добавить аккаунт" && button.IsEffectivelyVisible);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                Expect(add.IsEnabled && add.Focus(), "Add account is not a keyboard target");
+                PressKey(add, Key.Enter);
+            });
+            await Until(() => window.DataContext is LoginViewModel { IsAdding: true, CanCancel: true },
+                "Add account did not open a cancellable login form");
+            Expect(original.Workspace?.Page == WorkspacePage.Accounts, "Opening Add account reset the workspace");
+            await Shot(window, $"integration-account-add-{mode}-short");
+            await Dispatcher.UIThread.InvokeAsync(() => ((LoginViewModel)window.DataContext!).CancelCommand.Execute(null));
+            await Until(() => ReferenceEquals(window.DataContext, original), "Cancel from Add account did not return to the same shell");
+            Expect(original.Workspace?.Page == WorkspacePage.Accounts,
+                $"Cancel from Add account lost the accounts page (page: {original.Workspace?.Page})");
+            Expect(original.Draft == "Черновик первого аккаунта",
+                $"Cancel from Add account lost the chat draft (length: {original.Draft.Length})");
+            await Dispatcher.UIThread.InvokeAsync(original.BackWorkspace);
+        }
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            Resize(window, 1180);
+            window.Height = 780;
+            ThemeSettings.Apply(ThemeSettings.Presets[0]);
+        });
         await OnUiAsync(() => original.SwitchAccountCommand.ExecuteAsync(
             original.SavedAccounts.Single(account => account.UserId == spareProfile.Id)));
         reauth = window.DataContext as LoginViewModel ?? throw new Exception("Saved expired account did not ask for password");

@@ -41,11 +41,11 @@ public static class AccountsCheck
             Require(AccountManager.SessionRevokedMessage("@first") ==
                     "Сессия @first завершена. Выполнен вход в другой аккаунт.",
                 "Session-revoked message did not include the account tag");
-            Require(!Views.ShellView.ShouldLoadAccountAvatar(
+            Require(!Views.Dialogs.AccountsPage.ShouldLoadAccountAvatar(
                     new StoredAccount("https://example.com", Id(1), "first", "Первый", "", true), active: false) &&
-                    !Views.ShellView.ShouldLoadAccountAvatar(
+                    !Views.Dialogs.AccountsPage.ShouldLoadAccountAvatar(
                         new StoredAccount("https://example.com", Id(1), "first", "Первый", "token"), active: true) &&
-                    Views.ShellView.ShouldLoadAccountAvatar(
+                    Views.Dialogs.AccountsPage.ShouldLoadAccountAvatar(
                         new StoredAccount("https://example.com", Id(1), "first", "Первый", "token"), active: false),
                 "Account menu avatar loading policy is incorrect");
             var oldSession = new StoredAccount("https://example.com", Id(1), "first", "Первый", "old-token");

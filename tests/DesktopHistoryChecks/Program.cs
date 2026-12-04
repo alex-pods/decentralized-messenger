@@ -95,7 +95,7 @@ void At(double y)
 
 try
 {
-    Until(() => vm.Chats.Count == 4 && server.Socket != null, "chat list and socket");
+    Until(() => vm.Chats.Count == 5 && server.Socket != null, "chat list and socket");
     Open(1, 50);
     Check(vm.Messages[0].Sequence == 201 && server.OlderRequests == 0, "opening loads only the latest 50 messages");
     Check(Scroll().Extent.Height - Scroll().Viewport.Height - Scroll().Offset.Y < 2, "opening starts at the bottom");
@@ -202,6 +202,22 @@ try
     At(0);
     Until(() => !vm.HasMore && !vm.IsLoadingHistory, "empty page after exactly 100 messages");
     Check(vm.Messages.Count == 100, "an exact multiple of the page size terminates on an empty page");
+
+    Open(5, 50);
+    foreach (var target in new[] { 100, 250, 550 })
+    {
+        while (vm.Messages.Count < target)
+        {
+            var previous = vm.Messages.Count;
+            At(0);
+            Until(() => vm.Messages.Count > previous && !vm.IsLoadingHistory, "long history pagination");
+        }
+        Check(vm.Messages.Count == target && vm.Messages.Select(message => message.Sequence).Distinct().Count() == target,
+            $"long history loads {target} unique messages");
+    }
+    Scroll().ScrollToEnd();
+    Settle();
+    Check(Scroll().Extent.Height - Scroll().Viewport.Height - Scroll().Offset.Y < 2, "550 messages still scroll to the latest");
     Console.WriteLine("PASS desktop history checks");
     return 0;
 }
@@ -247,6 +263,7 @@ sealed class HistoryServer : IDisposable
         for (var i = 1; i <= 250; i++) _messages[i] = Message(i, 1);
         for (var i = 1001; i <= 1005; i++) _messages[i] = Message(i, 2);
         for (var i = 2001; i <= 2100; i++) _messages[i] = Message(i, 4);
+        for (var i = 3001; i <= 3550; i++) _messages[i] = Message(i, 5);
         _ = Task.Run(async () =>
         {
             while (!_stop.IsCancellationRequested)
@@ -296,7 +313,7 @@ sealed class HistoryServer : IDisposable
             }
             else if (path[0] == "users") { context.Response.StatusCode = 404; }
             else if (path.Length == 1 && path[0] == "chats")
-                body = Enumerable.Range(1, 4).Select(id => new ChatDto { Id = Chat(id), Type = "group", Title = "Chat " + id }).ToArray();
+                body = Enumerable.Range(1, 5).Select(id => new ChatDto { Id = Chat(id), Type = "group", Title = "Chat " + id }).ToArray();
             else if (path.Length >= 3 && path[0] == "chats")
             {
                 var chat = path[1];

@@ -189,7 +189,8 @@ internal sealed class LocalHistoryStore
     internal void SaveMembers(string chatId, List<MemberDto> items) => SaveChatSnapshot(chatId, "members", items);
     internal List<MemberDto> ReadMembers(string chatId) => ReadChatSnapshot<List<MemberDto>>(chatId, "members") ?? [];
     internal void SavePins(string chatId, List<PinDto> items) => SaveChatSnapshot(chatId, "pins", items);
-    internal List<PinDto> ReadPins(string chatId) => ReadChatSnapshot<List<PinDto>>(chatId, "pins") ?? [];
+    internal List<PinDto> ReadPins(string chatId) => ReadPinsSnapshot(chatId) ?? [];
+    internal List<PinDto>? ReadPinsSnapshot(string chatId) => ReadChatSnapshot<List<PinDto>>(chatId, "pins");
     internal void ClearMembers(string chatId) => ClearChatSnapshot(chatId, "members");
 
     private void ClearChatSnapshot(string chatId, string column)

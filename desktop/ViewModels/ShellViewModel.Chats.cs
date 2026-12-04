@@ -1,26 +1,32 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
 namespace MessengerDesktop;
 
 public partial class ShellViewModel
 {
+    int _chatListLoads;
+    [ObservableProperty] bool _chatListLoading = true;
+    [ObservableProperty] string? _chatListError;
+
     partial void OnSelectedChatChanged(ChatItem? oldValue, ChatItem? newValue)
     {
         if (oldValue?.Id == newValue?.Id) return;
         ++_openGen;
         CancelHistoryLoad();
         IsOpeningChat = false;
+        ConversationLoadError = null;
+        ClearMembersPanel();
         if (Overlay is "images" or ImageComposerOverlay) CloseOverlay();
         HasMore = false;
         ClearGroupActivity();
-        if (HasWorkspacePage(WorkspacePage.Members)) ResetWorkspace();
+        if (HasWorkspacePage(WorkspacePage.Members) || HasWorkspacePage(WorkspacePage.Pins)) ResetWorkspace();
         if (_suppress) return;
         Messages.Clear();
         SelectedMessage = null;
         ReplyTo = null;
         Editing = null;
         RestoreDraft(newValue);
-        ClosePinList();
         ClearPins();
         if (newValue == null)
             return;
@@ -31,6 +37,24 @@ public partial class ShellViewModel
 
     [RelayCommand]
     async Task ReloadChats()
+    {
+        // A chat-created or access-change event can arrive while a snapshot is in flight.
+        // The callers awaiting this refresh need the new list before they select a chat.
+        _chatListLoads++;
+        ChatListLoading = true;
+        ChatListError = null;
+        try
+        {
+            for (var attempt = 0; attempt < 3 && !_closed; attempt++)
+                if (await TryReloadChatList()) return;
+        }
+        finally
+        {
+            if (--_chatListLoads == 0) ChatListLoading = false;
+        }
+    }
+
+    async Task<bool> TryReloadChatList()
     {
         List<ChatDto> list;
         var listVersion = _chatListVersion;
@@ -44,23 +68,29 @@ public partial class ShellViewModel
             var cached = await ReadLocalHistory(store => store.ReadChats());
             if (cached == null || Chats.Count != 0)
             {
-                Error = Friendly(ex);
-                return;
+                ReportChatListFailure(ex);
+                return true;
             }
             list = cached;
             offline = true;
         }
         catch (Exception ex)
         {
-            Error = Friendly(ex);
-            return;
+            ReportChatListFailure(ex);
+            return true;
         }
 
+        var superseded = false;
         try
         {
             await Ui(() =>
             {
-                if (_closed || listVersion != _chatListVersion) return;
+                if (_closed) return;
+                if (listVersion != _chatListVersion)
+                {
+                    superseded = true;
+                    return;
+                }
                 if (!offline)
                 {
                     var visible = list.Select(chat => chat.Id).ToHashSet();
@@ -90,11 +120,21 @@ public partial class ShellViewModel
                 }
                 _suppress = false;
                 SelectedChat = selected is { } sid ? Chats.FirstOrDefault(c => c.Id == sid) : null;
-                if (offline) Error = "Нет соединения. Показаны чаты с устройства.";
-                else if (Chats.Count > 0) Error = null;
+                ChatListError = offline && Chats.Count == 0 ? "Не удалось подключиться к серверу." : null;
+                if (offline && Chats.Count > 0) Error = "Нет соединения. Показаны чаты с устройства.";
+                else if (Error == "Нет соединения. Показаны чаты с устройства.") Error = null;
             });
         }
-        catch (Exception ex) { Error = Friendly(ex); }
+        catch (Exception ex) { ReportChatListFailure(ex); }
+        return !superseded;
+    }
+
+    void ReportChatListFailure(Exception ex)
+    {
+        if (_closed) return;
+        if (Chats.Count > 0) Error = Friendly(ex);
+        else ChatListError = ex is HttpRequestException or TaskCanceledException
+            ? "Не удалось подключиться к серверу." : "Не удалось загрузить список чатов.";
     }
 
     async Task<List<ChatDto>> LoadChatList()
@@ -122,83 +162,6 @@ public partial class ShellViewModel
         Overlay = "group";
     }
 
-    partial void OnSearchQueryChanged(string value)
-    {
-        if (Overlay is "direct" or "group" || Workspace?.Page == WorkspacePage.Members)
-            _ = SearchPeople(debounce: true);
-    }
-
-    [RelayCommand(AllowConcurrentExecutions = true)]
-    Task Search() => SearchPeople(debounce: false);
-
-    async Task SearchPeople(bool debounce)
-    {
-        var q = ChatSearchFilter.DirectoryTag(SearchQuery);
-        var generation = ++_searchGeneration;
-        var overlay = Overlay;
-        var fromMembers = Workspace?.Page == WorkspacePage.Members;
-        Searching = false;
-        DisposeItems(SearchResults, GroupDraft);
-        SearchHint = "";
-        if (q == null)
-        {
-            if (!string.IsNullOrWhiteSpace(SearchQuery)) SearchHint = "Введите от 3 до 16 символов тега.";
-            return;
-        }
-        Error = null;
-        try
-        {
-            if (debounce) await Task.Delay(280);
-            if (generation != _searchGeneration || overlay != Overlay || fromMembers && Workspace?.Page != WorkspacePage.Members) return;
-            Searching = true;
-            SearchHint = "Ищем…";
-            var users = await _api.Search(q, prefix: true);
-            if (generation != _searchGeneration || overlay != Overlay || fromMembers && Workspace?.Page != WorkspacePage.Members) return;
-            foreach (var u in users.Where(user => user.Id != _me.Id &&
-                GroupDraft.All(selected => selected.Id != user.Id) &&
-                (!fromMembers || Members.All(member => member.Id != user.Id))))
-            {
-                SearchResults.Add(u);
-                _ = LoadAvatar(u.Id, image =>
-                {
-                    if (SearchResults.Contains(u) || GroupDraft.Contains(u)) u.Avatar = CreateAvatar(image);
-                });
-            }
-            SearchHint = SearchResults.Count == 0 ? "Нет доступных пользователей с таким тегом" : "";
-        }
-        catch (Exception ex) { if (generation == _searchGeneration && overlay == Overlay) SearchHint = Friendly(ex); }
-        finally { if (generation == _searchGeneration) Searching = false; }
-    }
-
-    [RelayCommand]
-    async Task PickUser(UserCardDto user)
-    {
-        if (user.Id == _me.Id) { Error = "Это вы"; return; }
-        try
-        {
-            Error = null;
-            if (Overlay == "direct")
-            {
-                var chat = await FindOrCreateDirect(user.Id);
-                Overlay = "";
-                SelectedChat = chat;
-            }
-            else if (Overlay == "group")
-            {
-                if (GroupDraft.All(u => u.Id != user.Id))
-                    GroupDraft.Add(user);
-                ResetSearch();
-            }
-            else if (Workspace?.Page == WorkspacePage.Members && SelectedChat != null)
-            {
-                await _api.AddMember(SelectedChat.Id, user.Id);
-                ResetSearch();
-                await LoadMembersPanel();
-            }
-        }
-        catch (Exception ex) { Error = Friendly(ex); }
-    }
-
     internal async Task<ChatItem> FindOrCreateDirect(string userId)
     {
         if (Chats.FirstOrDefault(chat => chat.AvatarUserId == userId) is { } existing) return existing;
@@ -206,12 +169,6 @@ public partial class ShellViewModel
         await ReloadChats();
         return Chats.FirstOrDefault(chat => chat.Id == id)
             ?? throw new InvalidOperationException("Чат создан, но не удалось загрузить список чатов");
-    }
-
-    internal async Task<List<UserCardDto>> FindPeopleByTag(string tag, CancellationToken cancellation)
-    {
-        var users = await _api.Search(tag, cancellation, prefix: true);
-        return users.Where(user => user.Id != _me.Id).ToList();
     }
 
     [RelayCommand]

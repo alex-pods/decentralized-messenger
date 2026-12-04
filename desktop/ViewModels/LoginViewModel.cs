@@ -18,6 +18,8 @@ public partial class LoginViewModel : ObservableObject
     [ObservableProperty] private string _login = "";
     [ObservableProperty] private string _password = "";
     [ObservableProperty] private string? _error;
+    [ObservableProperty] private string? _loginError;
+    [ObservableProperty] private string? _passwordError;
     [ObservableProperty] private string? _connectionError;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AuthAction))]
@@ -63,7 +65,8 @@ public partial class LoginViewModel : ObservableObject
         : IsAdding ? "Добавить аккаунт" : "Вход";
     public bool CanCancel => IsAdding || _returnShell is not null;
     public bool CanSwitchMode => _savedAccount == null;
-    public string ServerAddress => Uri.TryCreate(Server.Trim(), UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host)
+    public bool IsReauthentication => _savedAccount != null;
+    public string ServerAddress => Uri.TryCreate(Server?.Trim(), UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host)
         ? uri.Authority + (uri.AbsolutePath == "/" ? "" : uri.AbsolutePath.TrimEnd('/'))
         : "Укажите адрес сервера";
     public string AuthAction => Busy ? "Подождите…" : IsRegistration ? "Создать аккаунт" : "Войти";
@@ -72,7 +75,12 @@ public partial class LoginViewModel : ObservableObject
     public bool CanRestoreSaved => _savedAccount is { NeedsLogin: false } || _legacySaved is { Token.Length: > 0 };
 
     [RelayCommand(CanExecute = nameof(CanSwitchMode))]
-    void SwitchMode() { IsRegistration = !IsRegistration; Error = null; }
+    void SwitchMode()
+    {
+        if (Busy) return;
+        IsRegistration = !IsRegistration;
+        Error = LoginError = PasswordError = null;
+    }
     [RelayCommand] Task Submit() => Auth(IsRegistration);
 
     [RelayCommand]
@@ -101,7 +109,7 @@ public partial class LoginViewModel : ObservableObject
             {
                 Server = saved!.Server, Token = saved.Token, ServerFingerprint = saved.ServerFingerprint
             };
-            api = SessionStore.ConnectSaved(session, Server);
+            api = SessionStore.ConnectSaved(session, Server ?? "");
             var me = saved == null ? await api.GetMe() : await AccountManager.ReadAccountProfile(api, saved);
             await _accounts.CompleteLoginAsync(api, me, _returnShell, saved, session.Server);
             api = null;
@@ -132,16 +140,30 @@ public partial class LoginViewModel : ObservableObject
         if (Busy) return;
         Error = null;
         ConnectionError = null;
-        var login = Login.Trim();
-        var password = Password;
+        LoginError = PasswordError = null;
+        var login = Login?.Trim() ?? "";
+        var server = Server ?? "";
+        try { MessengerClient.NormalizeServerAddress(server); }
+        catch (ServerIdentityException ex)
+        {
+            ShowConnection = true;
+            ConnectionError = Friendly(ex);
+            return;
+        }
+        var password = Password ?? "";
         if (!LoginRe.IsMatch(login))
         {
-            Error = "Логин: 3–16 символов, буквы, цифры, _ . -";
+            LoginError = "От 3 до 16 символов: латинские буквы, цифры, _ . -";
             return;
         }
         if (password.Length < 8)
         {
-            Error = "Пароль — минимум 8 символов";
+            PasswordError = "Минимум 8 символов";
+            return;
+        }
+        if (password.Length > 1024)
+        {
+            PasswordError = "Максимум 1024 символа";
             return;
         }
         if (register && _savedAccount != null)
@@ -172,7 +194,7 @@ public partial class LoginViewModel : ObservableObject
         try
         {
             var expected = _savedAccount?.ServerFingerprint ?? (_legacySaved == null ? null : SessionStore.GetFingerprint(_legacySaved));
-            api = new MessengerClient(Server, expectedFingerprint: expected);
+            api = new MessengerClient(server, expectedFingerprint: expected);
             if (register)
                 await api.Register(login, password);
             await api.Login(login, password);
@@ -187,12 +209,16 @@ public partial class LoginViewModel : ObservableObject
                 ShowConnection = true;
                 ConnectionError = Friendly(ex);
             }
+            else if (ex is ApiException { Code: "login_taken" }) LoginError = "Этот логин уже занят";
+            else if (ex is ApiException { Status: 401 }) Error = "Неверный логин или пароль";
             else Error = Friendly(ex);
         }
         finally { api?.Dispose(); Busy = false; }
     }
 
     partial void OnServerChanged(string value) => ConnectionError = null;
+    partial void OnLoginChanged(string value) => LoginError = null;
+    partial void OnPasswordChanged(string value) => PasswordError = null;
 
     /// <summary>Текст для UI: у ApiException берём русский error; машинный code — в ApiException.Code.</summary>
     public static string Friendly(Exception ex) => ex switch

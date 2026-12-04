@@ -7,6 +7,7 @@ namespace MessengerDesktop;
 
 public partial class ShellViewModel
 {
+    const string OfflineHistoryNotice = "Нет соединения. Показана история с устройства.";
     private readonly LocalHistoryStore? _history;
     private Task _historyWrites = Task.CompletedTask;
     private readonly Dictionary<string, long> _historyVersions = new();
@@ -104,8 +105,8 @@ public partial class ShellViewModel
         {
             var cached = await ReadLocalHistory(store => store.ReadMessages(chatId, limit, beforeSequence));
             ct.ThrowIfCancellationRequested();
-            if (cached == null || (beforeSequence.HasValue && cached.Count == 0)) throw;
-            if (SelectedChat?.Id == chatId) Error = "Нет соединения. Показана история с устройства.";
+            if (cached is not { Count: > 0 }) throw;
+            if (SelectedChat?.Id == chatId) Error = OfflineHistoryNotice;
             return cached;
         }
     }

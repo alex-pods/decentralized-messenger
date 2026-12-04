@@ -43,8 +43,8 @@ public static partial class Preview
         File.WriteAllBytes(originalFile, encoded.ToArray());
         WallpaperSettings imported;
         using (var stream = File.OpenRead(originalFile)) imported = await WallpaperSettings.Import(stream);
-        File.Delete(originalFile);
-        Expect(imported.ImagePath != null && File.Exists(imported.ImagePath), "Wallpaper depends on deleted source file");
+        Expect(imported.ImagePath != null && File.Exists(imported.ImagePath) && imported.ImagePath != originalFile,
+            "Wallpaper does not have its own saved copy");
         using (var normalized = SKBitmap.Decode(imported.ImagePath))
             Expect(normalized.Width == 2048 && normalized.Height <= 2048, "Wallpaper was not downsampled");
         foreach (var bytes in new[] { new byte[] { 1, 2, 3 }, new byte[WallpaperSettings.MaxBytes + 1] })
@@ -87,6 +87,7 @@ public static partial class Preview
                 await Dispatcher.UIThread.InvokeAsync(() => Expect(layer.Effect == null, "Blur affects controls"));
             }
             var dialog = await Dispatcher.UIThread.InvokeAsync(() => { var next = new AppearanceWindow(); next.Show(window); return next; });
+            await SelectAppearanceSection(dialog, 1);
             await Task.Delay(120);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -149,28 +150,66 @@ public static partial class Preview
             await Task.Delay(150);
             await Shot(dialog, $"wallpaper-settings-short-{mode}");
             await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                ((AppearanceEditor)dialog.Content!).OpenPicker = _ => ChoosePreviewFile(dialog, originalFile);
+                dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ChooseWallpaper")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            });
+            await Until(() => WallpaperSettings.Current.Kind == "custom", "Choosing an image did not apply the custom wallpaper");
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                shortSlider.Focus();
+                PressKey(shortSlider, Key.Left);
+                Expect(WallpaperSettings.Current.Blur == 11, "Arrow key did not update custom wallpaper blur");
+            });
+            await Dispatcher.UIThread.InvokeAsync(() =>
                 dialog.GetVisualDescendants().OfType<ToggleButton>().Single(button => button.Name == "ToggleThemePreview").IsChecked = true);
             await Until(() => dialog.GetVisualDescendants().OfType<Border>().Any(border =>
                 border.Name == "ThemePreview" && border.IsEffectivelyVisible), "Chat preview was unreachable from the compact theme editor");
             await Shot(dialog, $"wallpaper-live-preview-short-{mode}");
+            await AuditThemeFiles(dialog, mode);
+            await Dispatcher.UIThread.InvokeAsync(() => ThemeSettings.Apply(theme));
             await AuditCompactColorEditor(dialog, mode);
             await Dispatcher.UIThread.InvokeAsync(dialog.Close);
             Expect(WallpaperSettings.Current == imported with { Blur = 12 }, "Cancel did not restore wallpaper and blur");
         }
-        var saveDialog = await Dispatcher.UIThread.InvokeAsync(() => { var next = new AppearanceWindow(); next.Show(window); next.SelectWallpaper(new("jupiter", Blur: 3)); return next; });
+        File.Delete(originalFile);
+        var savedTheme = ThemeSettings.Presets[0] with { Name = "Сохранённая тема", Accent = "#7D4640" };
+        var themeFile = Path.Combine(OutDir, "theme-save-check.json");
+        File.WriteAllBytes(themeFile, ThemeExchange.Export(savedTheme));
+        var saveDialog = await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            var next = new AppearanceWindow();
+            ((AppearanceEditor)next.Content!).OpenPicker = _ => ChoosePreviewFile(next, themeFile);
+            next.Show(window);
+            next.SelectWallpaper(new("jupiter", Blur: 3));
+            return next;
+        });
+        await SelectAppearanceSection(saveDialog, 2);
+        await Dispatcher.UIThread.InvokeAsync(() => saveDialog.GetVisualDescendants().OfType<Button>()
+            .Single(b => Equals(b.Content, "Импорт файла")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+        await Until(() => ThemeSettings.Current == savedTheme, "Theme was not loaded before saving");
         await Dispatcher.UIThread.InvokeAsync(() => saveDialog.GetVisualDescendants().OfType<Button>()
             .Single(b => Equals(b.Content, "Применить")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
         Expect(WallpaperSettings.Read() == new WallpaperSettings("jupiter", Blur: 3), "Apply did not persist wallpaper");
+        Expect(ThemeSettings.ReadFrom(ThemeSettings.FilePath) == savedTheme, "Apply did not persist the imported palette");
         Expect(!File.Exists(imported.ImagePath), "Unused imported wallpaper was not pruned");
-        await Dispatcher.UIThread.InvokeAsync(() => { WallpaperSettings.Apply(new()); WallpaperSettings.Save(); ThemeSettings.Apply(ThemeSettings.Presets[0]); });
+        File.Delete(themeFile);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            WallpaperSettings.Apply(new()); WallpaperSettings.Save();
+            ThemeSettings.Apply(ThemeSettings.Presets[0]); ThemeSettings.Save();
+        });
+        Console.WriteLine("PASS theme files: light and dark import/export, corrupt and oversized JSON, cancel and apply, custom wallpaper preserved");
         Console.WriteLine("PASS wallpapers: built-ins, custom import, limits, local copy, downsampling, persistence, cancel/apply, cleanup, blur, light/dark and compact settings");
     }
 
     static async Task AuditCompactColorEditor(AppearanceWindow dialog, string mode)
     {
+        await SelectAppearanceSection(dialog, 0);
         var custom = await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            var section = dialog.GetVisualDescendants().OfType<Expander>().Single(e => Equals(e.Header, "Создать свою тему"));
+            var section = dialog.GetVisualDescendants().OfType<Expander>().Single(e => Equals(e.Header, "Своя палитра"));
             section.IsExpanded = true;
             return section;
         });
@@ -219,6 +258,16 @@ public static partial class Preview
             });
         }, "Color editor controls do not fit above the footer at minimum window height");
         await Shot(dialog, $"appearance-color-editor-short-{mode}");
+    }
+
+    static async Task SelectAppearanceSection(AppearanceWindow dialog, int index)
+    {
+        var tabs = await Dispatcher.UIThread.InvokeAsync(() => dialog.GetVisualDescendants().OfType<TabControl>()
+            .Single(control => control.Name == "AppearanceSections"));
+        await Dispatcher.UIThread.InvokeAsync(() => tabs.SelectedIndex = index);
+        await Until(() => tabs.SelectedIndex == index && tabs.GetVisualDescendants().OfType<ScrollViewer>()
+            .Any(s => s.Name == "AppearanceScroll" && ReferenceEquals(s, tabs.SelectedContent)),
+            "Appearance section did not open");
     }
 
     static void ExpectRangeWithinSlot(Slider slider)

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
@@ -12,6 +13,8 @@ public partial class UserProfilePage : UserControl
     string _userId = "";
     Bitmap? _photo;
     bool _attached;
+    bool _canWrite;
+    bool _profileLoaded;
 
     public UserProfilePage() => InitializeComponent();
     void OnProfileSizeChanged(object? sender, SizeChangedEventArgs e)
@@ -30,8 +33,15 @@ public partial class UserProfilePage : UserControl
         {
             if (e.Property == TextBlock.TextProperty) ErrorText.IsVisible = !string.IsNullOrEmpty(ErrorText.Text);
         };
-        WriteMessage.IsVisible = userId != shell.CurrentUserId && shell.SelectedChat?.AvatarUserId != userId;
-        AttachedToVisualTree += async (_, _) => { _attached = true; await LoadProfile(); };
+        _canWrite = userId != shell.CurrentUserId && shell.SelectedChat?.AvatarUserId != userId;
+        WriteMessage.IsVisible = false;
+        AttachedToVisualTree += async (_, _) =>
+        {
+            _attached = true;
+            _shell.PropertyChanged += OnSecretAvailability;
+            await LoadProfile();
+        };
+        StartSecretChat.Click += (_, _) => _shell.NavigateWorkspace(WorkspacePage.SecretInvite, _userId);
         Retry.Click += async (_, _) => await LoadProfile();
         CopyUsername.Click += async (_, _) =>
         {
@@ -40,7 +50,7 @@ public partial class UserProfilePage : UserControl
                 if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard && Username.Text != null)
                 {
                     await clipboard.SetTextAsync(Username.Text);
-                    UsernameLabel.Text = "Тег скопирован";
+                    UsernameLabel.IsVisible = true;
                 }
             }
             catch { ErrorText.Text = "Не удалось скопировать тег"; }
@@ -55,6 +65,7 @@ public partial class UserProfilePage : UserControl
         DetachedFromVisualTree += (_, _) =>
         {
             _attached = false;
+            _shell.PropertyChanged -= OnSecretAvailability;
             _load?.Cancel();
             Photo.Source = null;
             Initial.IsVisible = true;
@@ -62,6 +73,14 @@ public partial class UserProfilePage : UserControl
             _photo = null;
         };
     }
+
+    void OnSecretAvailability(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ShellViewModel.SecretChatsAvailable)) UpdateSecretAction();
+    }
+
+    void UpdateSecretAction() =>
+        StartSecretChat.IsVisible = _profileLoaded && _userId != _shell.CurrentUserId && _shell.SecretChatsAvailable;
 
     void SetName(string name)
     {
@@ -76,19 +95,26 @@ public partial class UserProfilePage : UserControl
         _load = load;
         var ct = load.Token;
         Loading.IsVisible = true; Retry.IsVisible = false; ErrorText.Text = null;
-        UsernameLabel.Text = "Имя пользователя";
+        _profileLoaded = false;
+        UpdateSecretAction();
+        WriteMessage.IsVisible = false;
+        UsernameLabel.IsVisible = false;
         try
         {
             var person = await _shell.ThemeApi.GetUser(_userId, ct);
             ct.ThrowIfCancellationRequested();
             var displayName = string.IsNullOrWhiteSpace(person.DisplayName) ? "@" + person.Tag : person.DisplayName;
             SetName(displayName);
-            Username.Text = "@" + person.Tag; ProfileDetails.IsVisible = true;
+            Username.Text = "@" + person.Tag;
+            CopyUsername.IsVisible = true;
             Biography.Text = person.Bio; About.IsVisible = !string.IsNullOrWhiteSpace(person.Bio);
             Activity.Text = FormatActivity(person.LastSeenAt);
             Activity.IsVisible = !string.IsNullOrEmpty(Activity.Text);
             ToolTip.SetTip(Activity, MessageMapper.FormatDateTime(person.LastSeenAt));
+            WriteMessage.IsVisible = _canWrite;
             WriteMessage.IsEnabled = true;
+            _profileLoaded = true;
+            UpdateSecretAction();
             try
             {
                 var bytes = await _shell.ThemeApi.GetAvatar(_userId, ct);
@@ -99,12 +125,16 @@ public partial class UserProfilePage : UserControl
                 _photo = next;
                 Photo.Source = _photo; Initial.IsVisible = _photo == null;
             }
-            catch (Exception) when (!ct.IsCancellationRequested) { ErrorText.Text = "Фото не загрузилось"; }
+            catch (Exception) when (!ct.IsCancellationRequested) { }
+        }
+        catch (ApiException ex) when (ex.Status is 403 or 404)
+        {
+            if (!ct.IsCancellationRequested) ErrorText.Text = "Профиль недоступен.";
         }
         catch (Exception)
         {
             if (ct.IsCancellationRequested) return;
-            ErrorText.Text = "Не удалось загрузить профиль. Проверьте соединение и попробуйте снова.";
+            ErrorText.Text = "Не удалось загрузить профиль.";
             Retry.IsVisible = true;
         }
         finally

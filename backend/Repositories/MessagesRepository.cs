@@ -11,6 +11,7 @@ namespace Messenger.Api.Repositories;
 public interface IMessagesRepository
 {
     Task<MessageRow?> GetByIdAsync(string messageId, CancellationToken cancellationToken = default);
+    Task<bool> IsHiddenAsync(string messageId, string userId);
     Task<IReadOnlyList<MessageRow>> GetByIdsAsync(
         IReadOnlyCollection<string> messageIds, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<MessageRow>> GetHistoryAsync(
@@ -114,6 +115,14 @@ public sealed class MessagesRepository(DbConnectionFactory db) : IMessagesReposi
         var result = rows.Select(MapRow).ToList();
         if (reverse) result.Reverse();
         return result;
+    }
+
+    public async Task<bool> IsHiddenAsync(string messageId, string userId)
+    {
+        using var connection = db.Open();
+        return await connection.ExecuteScalarAsync<int>(
+            "SELECT EXISTS(SELECT 1 FROM message_hidden WHERE message_id=@messageId AND user_id=@userId)",
+            new { messageId, userId }) != 0;
     }
 
     public async Task<AddMessageResult> AddAsync(

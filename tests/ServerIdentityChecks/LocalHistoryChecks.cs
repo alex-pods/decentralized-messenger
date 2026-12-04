@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using MessengerDesktop;
+using Microsoft.Data.Sqlite;
 
 internal static class LocalHistoryChecks
 {
@@ -106,11 +107,58 @@ internal static class LocalHistoryChecks
         reopened.UpdateLocalPins(pins => pins.RemoveAll(pin => pin.MessageId == m4.Id) > 0);
         reopened.ImportLegacyPins(user, ServerTrustStore.AddressesFor(fingerprint));
         Expect(reopened.ReadLocalPins().Count == 0, "A removed numeric pin was imported again");
+        var image = Encoding.UTF8.GetBytes("private thumbnail marker abc8e23d");
+        store.Attachments.Write(chat, m4.Id, 65, new CachedAttachment("\"fixture\"", image));
+        Expect(reopened.Attachments.Read(chat, m4.Id, 65)?.Bytes.SequenceEqual(image) == true &&
+            reopened.Attachments.Read(chat, m1.Id, 65) == null &&
+            otherAccount.Attachments.Read(chat, m4.Id, 65) == null &&
+            otherServer.Attachments.Read(chat, m4.Id, 65) == null,
+            "Cached image did not persist or crossed message, account or server scope");
+        var cacheDatabase = Directory.GetFiles(LocalHistoryStore.DirectoryPath, "attachments.db", SearchOption.AllDirectories).Single();
+        Expect(File.ReadAllBytes(cacheDatabase).AsSpan().IndexOf(image) < 0, "Image persisted in clear text");
+        reopened.SavePage(chat, [], 50, before: null, after: 3);
+        Expect(reopened.Attachments.Read(chat, m4.Id, 65) == null, "Reconciliation left an image for a removed message");
+        store.Attachments.Write(chat, m1.Id, 66, new CachedAttachment(null, image));
         reopened.SaveChats([]);
+        Expect(reopened.Attachments.Read(chat, m1.Id, 66) == null, "Revoked chat left its cached attachment");
         Expect(reopened.ReadChats().Count == 0 && reopened.ReadMessages(chat, 50).Count == 0 &&
             reopened.ReadActivity(chat, 30, null).Length == 0 && reopened.ReadPins(chat).Count == 0,
             "Chat list reconciliation retained a removed chat");
         Console.WriteLine("PASS local history: encrypted storage, reopen, account/server isolation, page reconciliation, scoped legacy pin import and access removal");
+        CheckAttachmentEviction(directory);
+    }
+
+    private static void CheckAttachmentEviction(string directory)
+    {
+        var path = Path.Combine(directory, "bounded-attachments");
+        Directory.CreateDirectory(path);
+        var key = new LocalHistoryKey(Path.Combine(path, "key"), "fixture");
+        var cache = new LocalAttachmentCache(path, key, capacity: 100, maxEntries: 3);
+        var data = new CachedAttachment("\"first\"", new byte[12]);
+        cache.Write("chat", "message", 1, data);
+        cache.Write("chat", "message", 2, data);
+        Expect(cache.Read("chat", "message", 1) != null, "Could not touch the cache entry");
+        cache.Write("chat", "message", 3, data);
+        Expect(cache.Read("chat", "message", 2) == null && cache.Read("chat", "message", 1) != null &&
+            cache.Read("chat", "message", 3) != null, "Size limit did not evict the least recently used entry");
+        cache.Write("chat", "message", 4, new CachedAttachment(null, new byte[101]));
+        Expect(cache.Read("chat", "message", 4) == null, "An attachment exceeding the entire cache was accepted");
+        var countBound = new LocalAttachmentCache(path, key, capacity: 1000, maxEntries: 1);
+        countBound.Write("chat", "second", 5, data);
+        Expect(countBound.Read("chat", "message", 1) == null && countBound.Read("chat", "second", 5) != null,
+            "Entry limit allowed too many files");
+
+        using (var db = new SqliteConnection("Data Source=" + Path.Combine(path, "attachments.db") + ";Pooling=False"))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "UPDATE files SET payload=zeroblob(length(payload))";
+            command.ExecuteNonQuery();
+        }
+        Expect(countBound.Read("chat", "second", 5) == null, "Tampered image was returned");
+        countBound.Write("chat", "second", 5, data);
+        Expect(countBound.Read("chat", "second", 5) != null, "Cache could not recover from a damaged item");
+        Console.WriteLine("PASS attachment cache: encrypted content, retention, scope, LRU and safe recovery from a damaged item");
     }
 
     private static void Expect(bool condition, string message)

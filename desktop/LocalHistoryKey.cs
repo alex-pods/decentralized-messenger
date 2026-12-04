@@ -21,19 +21,32 @@ internal sealed class LocalHistoryKey
     internal byte[] Encrypt<T>(string slot, T value)
     {
         var plaintext = JsonSerializer.SerializeToUtf8Bytes(value, MessengerClient.Json);
+        try { return EncryptBytes(slot, plaintext); }
+        finally { CryptographicOperations.ZeroMemory(plaintext); }
+    }
+
+    internal byte[] EncryptBytes(string slot, ReadOnlySpan<byte> plaintext)
+    {
+        var data = new byte[NonceSize + TagSize + plaintext.Length];
+        RandomNumberGenerator.Fill(data.AsSpan(0, NonceSize));
+        using var cipher = new AesGcm(_key, TagSize);
+        cipher.Encrypt(data.AsSpan(0, NonceSize), plaintext, data.AsSpan(NonceSize + TagSize),
+            data.AsSpan(NonceSize, TagSize), Context(slot));
+        return data;
+    }
+
+    internal T Decrypt<T>(string slot, byte[] data)
+    {
+        var plaintext = DecryptBytes(slot, data);
         try
         {
-            var data = new byte[NonceSize + TagSize + plaintext.Length];
-            RandomNumberGenerator.Fill(data.AsSpan(0, NonceSize));
-            using var cipher = new AesGcm(_key, TagSize);
-            cipher.Encrypt(data.AsSpan(0, NonceSize), plaintext, data.AsSpan(NonceSize + TagSize),
-                data.AsSpan(NonceSize, TagSize), Context(slot));
-            return data;
+            return JsonSerializer.Deserialize<T>(plaintext, MessengerClient.Json)
+                ?? throw new JsonException("Empty local history record.");
         }
         finally { CryptographicOperations.ZeroMemory(plaintext); }
     }
 
-    internal T Decrypt<T>(string slot, byte[] data)
+    internal byte[] DecryptBytes(string slot, byte[] data)
     {
         if (data.Length < NonceSize + TagSize) throw new CryptographicException("Invalid local history record.");
         var plaintext = new byte[data.Length - NonceSize - TagSize];
@@ -42,10 +55,13 @@ internal sealed class LocalHistoryKey
             using var cipher = new AesGcm(_key, TagSize);
             cipher.Decrypt(data.AsSpan(0, NonceSize), data.AsSpan(NonceSize + TagSize),
                 data.AsSpan(NonceSize, TagSize), plaintext, Context(slot));
-            return JsonSerializer.Deserialize<T>(plaintext, MessengerClient.Json)
-                ?? throw new JsonException("Empty local history record.");
+            return plaintext;
         }
-        finally { CryptographicOperations.ZeroMemory(plaintext); }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+            throw;
+        }
     }
 
     private byte[] Context(string slot) => Encoding.UTF8.GetBytes("messenger-desktop-history-v1\0" + _scope + "\0" + slot);

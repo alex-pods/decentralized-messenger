@@ -38,16 +38,6 @@ public partial class ShellViewModel
         try
         {
             list = await LoadChatList();
-            if (listVersion == _chatListVersion)
-            {
-                var visible = list.Select(chat => chat.Id).ToHashSet();
-                foreach (var lost in Chats.Where(chat => !visible.Contains(chat.Id)))
-                {
-                    InvalidateHistoryPage(lost.Id);
-                    ClearRelays(lost.Id);
-                }
-                CacheHistory(store => store.SaveChats(list));
-            }
         }
         catch (Exception ex) when (CanUseLocalHistory(ex))
         {
@@ -70,6 +60,17 @@ public partial class ShellViewModel
         {
             await Ui(() =>
             {
+                if (_closed || listVersion != _chatListVersion) return;
+                if (!offline)
+                {
+                    var visible = list.Select(chat => chat.Id).ToHashSet();
+                    foreach (var lost in Chats.Where(chat => !visible.Contains(chat.Id)))
+                    {
+                        InvalidateHistoryPage(lost.Id);
+                        ClearRelays(lost.Id);
+                    }
+                    CacheHistory(store => store.SaveChats(list));
+                }
                 var selected = SelectedChat?.Id;
                 var unread = Chats.Where(c => c.Unread).Select(c => c.Id).ToHashSet();
                 _suppress = true;
@@ -89,9 +90,9 @@ public partial class ShellViewModel
                 }
                 _suppress = false;
                 SelectedChat = selected is { } sid ? Chats.FirstOrDefault(c => c.Id == sid) : null;
+                if (offline) Error = "Нет соединения. Показаны чаты с устройства.";
+                else if (Chats.Count > 0) Error = null;
             });
-            if (offline) Error = "Нет соединения. Показаны чаты с устройства.";
-            else if (Chats.Count > 0) Error = null;
         }
         catch (Exception ex) { Error = Friendly(ex); }
     }

@@ -12,6 +12,7 @@ internal sealed class LocalHistoryStore
 
     private readonly string _connectionString;
     private readonly LocalHistoryKey _key;
+    internal LocalAttachmentCache Attachments { get; }
 
     internal LocalHistoryStore(string fingerprint, string userId)
     {
@@ -21,6 +22,7 @@ internal sealed class LocalHistoryStore
         else Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var database = Path.Combine(path, scope + ".db");
         _key = new LocalHistoryKey(Path.Combine(path, scope + ".key"), scope);
+        Attachments = new LocalAttachmentCache(Path.Combine(path, "attachments", scope), _key);
         var options = new SqliteConnectionStringBuilder
         {
             DataSource = database, ForeignKeys = true, DefaultTimeout = 1, Pooling = false
@@ -62,6 +64,7 @@ internal sealed class LocalHistoryStore
         }
         Execute(db, tx, "DELETE FROM chats WHERE preview IS NULL");
         tx.Commit();
+        Attachments.KeepChats(chats.Select(chat => chat.Id).ToHashSet(StringComparer.Ordinal));
     }
 
     internal List<ChatDto> ReadChats()
@@ -91,6 +94,7 @@ internal sealed class LocalHistoryStore
     {
         using var db = Open();
         Execute(db, null, "DELETE FROM chats WHERE id=$chat", ("$chat", chatId));
+        Attachments.RemoveChat(chatId);
     }
 
     internal void SavePage(string chatId, IReadOnlyList<MessageDto> page, int limit, long? before, long? after)
@@ -102,10 +106,30 @@ internal sealed class LocalHistoryStore
         using var db = Open();
         using var tx = db.BeginTransaction();
         EnsureChat(db, tx, chatId);
+        var removed = Attachments.Exists ? MissingFromPage(db, tx, chatId, from, through, page) : [];
         Execute(db, tx, "DELETE FROM messages WHERE chat_id=$chat AND sequence>$from AND sequence<=$through",
             ("$chat", chatId), ("$from", from), ("$through", through));
         foreach (var message in page) SaveMessage(db, tx, chatId, message);
         tx.Commit();
+        Attachments.RemoveMessages(chatId, removed);
+    }
+
+    private static List<string> MissingFromPage(SqliteConnection db, SqliteTransaction tx,
+        string chatId, long from, long through, IReadOnlyList<MessageDto> page)
+    {
+        var remaining = page.Where(message => message.ContentState == "stored").Select(message => message.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        using var select = Command(db, tx, """
+            SELECT id FROM messages WHERE chat_id=$chat AND sequence>$from AND sequence<=$through
+            """, ("$chat", chatId), ("$from", from), ("$through", through));
+        using var reader = select.ExecuteReader();
+        var removed = new List<string>();
+        while (reader.Read())
+        {
+            var id = reader.GetString(0);
+            if (!remaining.Contains(id)) removed.Add(id);
+        }
+        return removed;
     }
 
     internal List<MessageDto> ReadMessages(string chatId, int limit, long? before = null)

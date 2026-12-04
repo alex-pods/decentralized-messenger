@@ -34,7 +34,7 @@ public partial class ShellViewModel
             if (ct.IsCancellationRequested) return;
             try
             {
-                var bytes = await _api.GetAttachment(item.Attachment.Id, ct);
+                var bytes = await GetImageBytes(item.Attachment, ct);
                 var bitmap = await Task.Run(() => ImagePreviewItem.Decode(bytes), ct);
                 if (ct.IsCancellationRequested) { bitmap.Dispose(); return; }
                 item.Bitmap = bitmap;
@@ -46,6 +46,46 @@ public partial class ShellViewModel
                 if (ct.IsCancellationRequested) return;
                 item.Status = "Не удалось открыть картинку. Закройте панель и попробуйте снова.";
             }
+        }
+    }
+
+    internal async Task<byte[]> GetImageBytes(AttachmentDto attachment, CancellationToken ct)
+    {
+        var chatId = SelectedChat?.Id ?? throw new InvalidOperationException("Чат закрыт.");
+        void CheckVisible()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (_closed || SelectedChat?.Id != chatId || !Messages.Any(message => message.Id == attachment.MessageId &&
+                    !message.IsDeleted && !message.IsNotStored && message.Images.Any(image => image.Id == attachment.Id)))
+                throw new InvalidOperationException("Вложение больше недоступно.");
+        }
+
+        CheckVisible();
+        var cached = await ReadLocalHistory(store => store.Attachments.Read(chatId, attachment.MessageId, attachment.Id));
+        CheckVisible();
+        try
+        {
+            var result = await _api.ReadAttachment(attachment.Id, cached?.ETag, ct);
+            CheckVisible();
+            if (result.Bytes is not { } bytes)
+                return cached?.Bytes ?? throw new InvalidDataException("Вложение отсутствует в кэше.");
+            CacheHistory(store => store.Attachments.Write(chatId, attachment.MessageId, attachment.Id,
+                new CachedAttachment(result.ETag, bytes)));
+            return bytes;
+        }
+        catch (ApiException ex) when (ex.Status is 401 or 403 or 404)
+        {
+            CacheHistory(store => store.Attachments.Remove(chatId, attachment.MessageId, attachment.Id));
+            throw;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && CanUseLocalHistory(ex) && cached != null)
+        {
+            CheckVisible();
+            // Re-read after queued invalidations from other concurrent requests.
+            var fallback = await ReadLocalHistory(store => store.Attachments.Read(chatId, attachment.MessageId, attachment.Id));
+            CheckVisible();
+            if (fallback == null) throw;
+            return fallback.Bytes;
         }
     }
 

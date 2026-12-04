@@ -124,14 +124,23 @@ public sealed partial class MessengerClient : IDisposable
     public async Task<List<ChatDto>> GetChats(CancellationToken ct = default) =>
         await Send<List<ChatDto>>(HttpMethod.Get, "chats", null, ct) ?? new();
 
-    public async Task<byte[]> GetAttachment(long attachmentId, CancellationToken ct = default)
+    public async Task<byte[]> GetAttachment(long attachmentId, CancellationToken ct = default) =>
+        (await ReadAttachment(attachmentId, cachedETag: null, ct)).Bytes
+        ?? throw new InvalidDataException("Сервер не вернул вложение.");
+
+    internal async Task<(byte[]? Bytes, string? ETag)> ReadAttachment(long attachmentId, string? cachedETag,
+        CancellationToken ct)
     {
-        const int maxBytes = 10 * 1024 * 1024;
+        const int maxBytes = LocalAttachmentCache.MaxFileBytes;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(_http.Timeout);
         ct = timeout.Token;
         using var req = new HttpRequestMessage(HttpMethod.Get, $"attachments/{attachmentId}");
+        if (EntityTagHeaderValue.TryParse(cachedETag, out var etag) && etag.Tag != "*")
+            req.Headers.IfNoneMatch.Add(etag);
         using var res = await SendRequest(req, ct, HttpCompletionOption.ResponseHeadersRead);
+        if (res.StatusCode == HttpStatusCode.NotModified && req.Headers.IfNoneMatch.Count != 0)
+            return (null, res.Headers.ETag?.ToString());
         if (!res.IsSuccessStatusCode)
             throw ParseError(await res.Content.ReadAsStringAsync(ct), res.StatusCode);
         if (res.Content.Headers.ContentLength > maxBytes)
@@ -145,7 +154,7 @@ public sealed partial class MessengerClient : IDisposable
             if (bytes.Length + read > maxBytes) throw new InvalidDataException("Изображение больше 10 МБ");
             bytes.Write(buffer, 0, read);
         }
-        return bytes.ToArray();
+        return (bytes.ToArray(), res.Headers.ETag?.ToString());
     }
 
     public async Task<List<AttachmentDto>> UploadImages(

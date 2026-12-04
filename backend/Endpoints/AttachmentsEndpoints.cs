@@ -35,7 +35,9 @@ public static class AttachmentsEndpoints
             {
                 var download = await service.GetDownload(attachment_id, CurrentUser.GetId(context));
                 context.Response.Headers.XContentTypeOptions = "nosniff";
-                return Results.File(download.Path, "application/octet-stream", download.FileName);
+                context.Response.Headers.CacheControl = "private, no-store";
+                return Results.File(download.Path, "application/octet-stream", download.FileName,
+                    entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue("\"" + download.ETag + "\""));
             })
             .WithName("DownloadAttachment")
             .WithSummary("Скачать вложение");

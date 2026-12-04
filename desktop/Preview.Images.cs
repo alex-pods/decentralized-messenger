@@ -45,7 +45,11 @@ public static partial class Preview
         dto.ContentState = "deleted";
         Expect(!MessageMapper.ToItem(dto, me.Id, _ => "").HasImages, "Deleted message exposes images");
 
-        var vm = new ShellViewModel(nav, api, me);
+        var imageTransport = new ImageCacheTestTransport();
+        using var imageApi = new MessengerClient(api.ServerBase, api.Token, handler: imageTransport,
+            expectedFingerprint: api.ServerFingerprint);
+        await imageApi.GetMe();
+        var vm = new ShellViewModel(nav, imageApi, me);
         nav.Go(vm);
         async Task Until(Func<bool> condition)
         {
@@ -90,6 +94,28 @@ public static partial class Preview
         Expect(vm.ImagePreviews.Take(2).All(i => i.Bitmap != null) && vm.ImagePreviews[2].Bitmap == null &&
             vm.ImagePreviews[2].Status?.Contains("Не удалось") == true, "Image decoding/error isolation failed");
         Expect(vm.ImagePreviews[0].Bitmap!.PixelSize == new PixelSize(1200, 600), "Landscape was not downsampled proportionally");
+
+        var cachedImage = message.Images[0];
+        imageTransport.Fail(cachedImage.Id, System.Net.HttpStatusCode.ServiceUnavailable);
+        var offlineImage = await vm.GetImageBytes(cachedImage, default);
+        Expect(offlineImage.SequenceEqual(landscape), "A cached image was unavailable while the server was offline");
+        imageTransport.Fail(cachedImage.Id, System.Net.HttpStatusCode.Forbidden);
+        try
+        {
+            await vm.GetImageBytes(cachedImage, default);
+            throw new Exception("Attachment request returned cached data after access denial");
+        }
+        catch (ApiException ex) when (ex.Status == 403) { }
+        imageTransport.Fail(cachedImage.Id, System.Net.HttpStatusCode.ServiceUnavailable);
+        try
+        {
+            await vm.GetImageBytes(cachedImage, default);
+            throw new Exception("The denied attachment remained available offline");
+        }
+        catch (ApiException ex) when (ex.Status == 503) { }
+        imageTransport.Fail(null, System.Net.HttpStatusCode.OK);
+        Expect((await vm.GetImageBytes(cachedImage, default)).SequenceEqual(landscape), "Fresh server data did not recover the cache");
+        Console.WriteLine("PASS attachment UI: offline fallback, denied cache eviction and network recovery");
 
         foreach (var width in new[] { 1180, 360 })
         {
@@ -170,5 +196,22 @@ public static partial class Preview
         Expect(vm.Draft.Length == 0, "Sent photo did not clear the draft");
         Console.WriteLine("PASS photo composer: paste, send, close, caption and timeline attachment");
         window.Close();
+    }
+
+    private sealed class ImageCacheTestTransport() : DelegatingHandler(
+        new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        private (long Id, System.Net.HttpStatusCode Status)? _failure;
+
+        internal void Fail(long? id, System.Net.HttpStatusCode status) =>
+            _failure = id is { } value ? (value, status) : null;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (_failure is { } failure &&
+                request.RequestUri!.AbsolutePath.EndsWith($"/attachments/{failure.Id}", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(failure.Status));
+            return base.SendAsync(request, ct);
+        }
     }
 }

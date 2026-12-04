@@ -57,10 +57,11 @@ public partial class ShellViewModel
         });
     }
 
-    private async Task<T?> ReadLocalHistory<T>(Func<LocalHistoryStore, T> read) where T : class
+    private async Task<T?> ReadLocalHistory<T>(Func<LocalHistoryStore, T?> read) where T : class
     {
         if (_history is not { } store || _closed) return null;
         await _historyWrites;
+        if (_closed) return null;
         return await Task.Run(() => TryLocalHistory(() => read(store)));
     }
 
@@ -95,7 +96,8 @@ public partial class ShellViewModel
         }
         catch (ApiException ex) when (ex.Status is 403 or 404)
         {
-            DropChat(chatId);
+            ct.ThrowIfCancellationRequested();
+            if (!_closed && listVersion == _chatListVersion) DropChat(chatId);
             throw;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested && preferCacheOnError && afterSequence == null && CanUseLocalHistory(ex))
@@ -113,6 +115,7 @@ public partial class ShellViewModel
         InvalidateHistoryPage(chatId);
         CacheHistory(store =>
         {
+            store.Attachments.RemoveMessages(chatId, [id]);
             store.UpdateSharedPin(chatId, id, null);
             if (!everyone) store.RemoveMessage(chatId, id);
             else store.UpdateMessage(chatId, id, message =>
@@ -146,7 +149,11 @@ public partial class ShellViewModel
                     CacheHistory(store =>
                     {
                         store.PutMessage(chatId, message);
-                        if (e.Type == "message_deleted") store.UpdateSharedPin(chatId, message.Id, null);
+                        if (e.Type == "message_deleted")
+                        {
+                            store.Attachments.RemoveMessages(chatId, [message.Id]);
+                            store.UpdateSharedPin(chatId, message.Id, null);
+                        }
                         else if (e.Type == "message_edited")
                             store.UpdateSharedPin(chatId, message.Id, message, onlyIfPresent: true);
                     });

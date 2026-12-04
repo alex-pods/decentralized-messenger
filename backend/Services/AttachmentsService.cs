@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Messenger.Api.Common.Errors;
 using Messenger.Api.Contracts.Responses;
 using Messenger.Api.Infrastructure;
@@ -8,7 +10,7 @@ using Messenger.Api.Realtime;
 
 namespace Messenger.Api.Services;
 
-public sealed record AttachmentDownload(string Path, string FileName);
+public sealed record AttachmentDownload(string Path, string FileName, string ETag);
 
 public interface IAttachmentsService
 {
@@ -118,9 +120,15 @@ public sealed class AttachmentsService(
         var message = await messages.GetByIdAsync(attachment.MessageId)
             ?? throw AppException.NotFound("message not found");
         await RequireMember(message.ChatId, userId);
-        if (!files.Exists(attachment.StoragePath))
+        if (message.ContentState != MessageContentState.Stored || await messages.IsHiddenAsync(message.Id, userId))
+            throw AppException.NotFound("attachment not found");
+        var path = files.GetAbsolutePath(attachment.StoragePath);
+        var file = new FileInfo(path);
+        if (!file.Exists)
             throw AppException.NotFound("attachment file not found");
-        return new AttachmentDownload(files.GetAbsolutePath(attachment.StoragePath), attachment.FileName);
+        var version = FormattableString.Invariant($"{attachment.StoragePath}:{file.Length}:{file.LastWriteTimeUtc.Ticks}");
+        var etag = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(version)));
+        return new AttachmentDownload(path, attachment.FileName, etag);
     }
 
     private async Task RequireMember(string chatId, string userId)

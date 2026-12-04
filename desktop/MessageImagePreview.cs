@@ -76,7 +76,7 @@ public sealed class MessageImagePreview : Button
         Avalonia.Automation.AutomationProperties.SetName(this, "Открыть картинку: " + attachment.FileName);
         try
         {
-            var bytes = await vm.ThemeApi.GetAttachment(attachment.Id, ct);
+            var bytes = await vm.GetImageBytes(attachment, ct);
             var bitmap = await Task.Run(() => ImagePreviewItem.Decode(bytes, 480), ct);
             if (ct.IsCancellationRequested) { bitmap.Dispose(); return; }
             _image.Source = _bitmap = bitmap;

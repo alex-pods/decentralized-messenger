@@ -84,11 +84,20 @@ internal static class RelayChecks
         var attachmentId = batches[0].Single().Id;
         Expect(batches.All(batch => batch.Single().Id == attachmentId), "Concurrent upload duplicated the attachment batch");
         Expect((await recipient.GetAttachment(attachmentId)).SequenceEqual(upload[0].Bytes), "Uploaded bytes could not be downloaded");
+        var download = await recipient.ReadAttachment(attachmentId, cachedETag: null, default);
+        Expect(download.ETag is not null && download.Bytes?.SequenceEqual(upload[0].Bytes) == true,
+            "Server did not return a cache validator after checking attachment access");
+        var unchanged = await recipient.ReadAttachment(attachmentId, cachedETag: download.ETag, default);
+        Expect(unchanged.Bytes == null && unchanged.ETag == download.ETag, "An unchanged attachment was downloaded again");
         Console.WriteLine("PASS images API: repeated multipart upload returns the same attachment");
         var history = await recipient.GetMessages(chat);
         Expect(history.Select(item => item.Id).SequenceEqual([previous, next]) && history[^1].Sequence > receipt.Sequence &&
             (await recipient.GetMessages(chat, afterSequence: receipt.Sequence)).Single().Id == next,
             "Relay appeared in history or corrupted the sequence cursor");
+        await recipient.DeleteMessage(next, forEveryone: false);
+        await Error(() => recipient.ReadAttachment(attachmentId, cachedETag: download.ETag, default), 404, "not_found");
+        Expect((await sender.GetAttachment(attachmentId)).SequenceEqual(upload[0].Bytes), "Personal hide affected the other participant");
+        Console.WriteLine("PASS attachments HTTP: 304 after revalidation, access denial after personal hide");
 
         using var db = new SqliteConnection(new SqliteConnectionStringBuilder
         {

@@ -20,12 +20,14 @@
     <InternalsVisibleTo Include="AntispamChecks" />
     <InternalsVisibleTo Include="ServerIdentityChecks" />
     <InternalsVisibleTo Include="DesktopHistoryChecks" />
+    <InternalsVisibleTo Include="AttachmentViewerChecks" />
     <Content Include="Antispam\LICENSE-three.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Antispam\NOTICE-media.txt" CopyToOutputDirectory="PreserveNewest" />
     <AvaloniaResource Include="Assets\Wallpapers\*.svg" />
     <Content Include="Assets\Wallpapers\NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\LUCIDE-LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <AvaloniaResource Include="Assets\Twemoji\*.png" />
+    <AvaloniaResource Include="Assets\Media\*.png" />
     <Content Include="Assets\Twemoji\LICENSE-GRAPHICS" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Twemoji\NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -73,13 +73,20 @@ public partial class MessageItem : TimelineItem
     public string SenderName { get; init; } = "";
     public bool Mine { get; init; }
     public bool IsRelayed { get; init; }
-    [ObservableProperty] private string _text = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(DisplayText)), NotifyPropertyChangedFor(nameof(HasDisplayText))] private string _text = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(VisibleMeta))] private string _meta = "";
     public string? ReplyToId { get; init; }
     [ObservableProperty] private string _replyAuthor = "";
     [ObservableProperty] private string _reply = "";
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasImages))] private bool _isDeleted;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasImages))] private bool _isNotStored;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasImages)), NotifyPropertyChangedFor(nameof(HasFiles))] private bool _isDeleted;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasImages)), NotifyPropertyChangedFor(nameof(HasFiles))] private bool _isNotStored;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasFiles)), NotifyPropertyChangedFor(nameof(FileAttachments)),
+     NotifyPropertyChangedFor(nameof(DisplayText)), NotifyPropertyChangedFor(nameof(HasDisplayText))]
+    private IReadOnlyList<AttachmentDto> _attachments = Array.Empty<AttachmentDto>();
+    public IReadOnlyList<AttachmentDto> FileAttachments => Attachments.Where(a => !a.IsImage).ToArray();
+    public bool HasFiles => !IsDeleted && !IsNotStored && FileAttachments.Count > 0;
+    public string DisplayText => Attachments.Any(a => string.Equals(Text.Trim(), a.FileName, StringComparison.OrdinalIgnoreCase)) ? "" : Text;
+    public bool HasDisplayText => DisplayText.Length > 0;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasImages)), NotifyPropertyChangedFor(nameof(VisibleImages))]
     private IReadOnlyList<AttachmentDto> _images = Array.Empty<AttachmentDto>();
     public bool HasImages => !IsDeleted && !IsNotStored && Images.Count > 0;

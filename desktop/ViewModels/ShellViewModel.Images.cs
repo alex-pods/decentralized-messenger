@@ -38,6 +38,7 @@ public partial class ShellViewModel
                 var bitmap = await Task.Run(() => ImagePreviewItem.Decode(bytes), ct);
                 if (ct.IsCancellationRequested) { bitmap.Dispose(); return; }
                 item.Bitmap = bitmap;
+                item.AnimationBytes = bytes.Length >= 3 && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F' ? bytes : null;
                 item.Status = null;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
@@ -61,14 +62,15 @@ public partial class ShellViewModel
         await LoadImagePreviews([item], load.Token);
     }
 
-    internal async Task<byte[]> GetImageBytes(AttachmentDto attachment, CancellationToken ct)
+    internal async Task<byte[]> GetAttachmentBytes(AttachmentDto attachment, CancellationToken ct)
     {
         var chatId = SelectedChat?.Id ?? throw new InvalidOperationException("Чат закрыт.");
         void CheckVisible()
         {
             ct.ThrowIfCancellationRequested();
             if (_closed || SelectedChat?.Id != chatId || !Messages.Any(message => message.Id == attachment.MessageId &&
-                    !message.IsDeleted && !message.IsNotStored && message.Images.Any(image => image.Id == attachment.Id)))
+                    !message.IsDeleted && !message.IsNotStored &&
+                    message.Attachments.Concat(message.Images).Any(file => file.Id == attachment.Id)))
                 throw new InvalidOperationException("Вложение больше недоступно.");
         }
 
@@ -112,10 +114,12 @@ public partial class ShellViewModel
 
     void AttachmentAdded(WsEventDto e)
     {
-        if (e.ChatId != SelectedChat?.Id || e.Attachment is not { IsImage: true } attachment ||
+        if (e.ChatId != SelectedChat?.Id || e.Attachment is not { } attachment ||
             e.MessageId != attachment.MessageId) return;
         var message = Messages.FirstOrDefault(m => m.Id == attachment.MessageId);
-        if (message == null || message.IsDeleted || message.IsNotStored || message.Images.Any(a => a.Id == attachment.Id)) return;
+        if (message == null || message.IsDeleted || message.IsNotStored || message.Attachments.Any(a => a.Id == attachment.Id)) return;
+        message.Attachments = [.. message.Attachments, attachment];
+        if (!attachment.IsImage) return;
         message.Images = [.. message.Images, attachment];
         if (_imageMessageId == message.Id && _imageLoad != null)
         {
@@ -129,8 +133,9 @@ public partial class ShellViewModel
 public partial class ImagePreviewItem(AttachmentDto attachment) : ObservableObject, IDisposable
 {
     public AttachmentDto Attachment { get; } = attachment;
-    public string Name => string.IsNullOrWhiteSpace(Attachment.FileName) ? "Картинка" : Attachment.FileName;
+    public string Name => "Изображение";
     [ObservableProperty] private Bitmap? _bitmap;
+    [ObservableProperty] private byte[]? _animationBytes;
     [ObservableProperty] private string? _status = "Загрузка картинки…";
     [ObservableProperty] private bool _canRetry;
 
@@ -155,6 +160,7 @@ public partial class ImagePreviewItem(AttachmentDto attachment) : ObservableObje
     {
         var old = Bitmap;
         Bitmap = null;
+        AnimationBytes = null;
         old?.Dispose();
     }
 }

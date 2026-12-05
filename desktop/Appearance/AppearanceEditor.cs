@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -304,14 +305,11 @@ public sealed partial class AppearanceEditor : UserControl
         {
             ThemeExchange.Validate(ThemeSettings.Current);
             if (_importing) { _error.Text = "Дождитесь загрузки изображения."; return; }
-            var previous = WallpaperSettings.Read();
-            WallpaperSettings.Save();
-            try { ThemeSettings.Save(); }
-            catch { WallpaperSettings.Save(previous); throw; }
+            WallpaperSettings.SaveAppearance();
             _saved = true;
             CloseRequested?.Invoke();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or CryptographicException)
         {
             _error.Text = ex is InvalidDataException ? ex.Message : "Не удалось сохранить тему.";
         }

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Media;
@@ -25,11 +26,11 @@ public sealed record ThemeSettings(string Name, bool Dark, string Background, st
     {
         try
         {
-            Apply(File.Exists(FilePath)
+            Apply(AppDatabase.ForFile(FilePath).Exists(FilePath)
                 ? ReadFrom(FilePath)
                 : Presets[0]);
         }
-        catch (Exception ex) when (ex is IOException or JsonException or FormatException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is IOException or JsonException or FormatException or UnauthorizedAccessException or ArgumentException or CryptographicException)
         {
             Apply(Presets[0]);
         }
@@ -38,15 +39,9 @@ public sealed record ThemeSettings(string Name, bool Dark, string Background, st
     public static void Save() => SaveTo(FilePath);
 
     internal static ThemeSettings ReadFrom(string path) =>
-        JsonSerializer.Deserialize<ThemeSettings>(File.ReadAllText(path)) ?? Presets[0];
+        AppDatabase.ForFile(path).ReadJson<ThemeSettings>(path);
 
-    internal static void SaveTo(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temporary = path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(Current));
-        File.Move(temporary, path, true);
-    }
+    internal static void SaveTo(string path) => AppDatabase.ForFile(path).WriteJson(path, Current);
 
     public static void Apply(ThemeSettings theme)
     {

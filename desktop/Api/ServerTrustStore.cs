@@ -47,9 +47,9 @@ internal static class ServerTrustStore
                 pins.Add(address, Convert.ToBase64String(publicKey));
                 try
                 {
-                    WriteJson(path, pins);
+                    AppDatabase.ForFile(path).WriteJson(path, pins);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
                 {
                     throw StoreError(ex);
                 }
@@ -66,13 +66,11 @@ internal static class ServerTrustStore
     {
         try
         {
-            using var stream = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            return JsonSerializer.Deserialize<Dictionary<string, string>>(stream)
-                ?? throw new JsonException("Missing server pins");
+            return AppDatabase.ForFile(FilePath).ReadJson<Dictionary<string, string>>(FilePath);
         }
         catch (FileNotFoundException) { return new(); }
         catch (DirectoryNotFoundException) { return new(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or CryptographicException)
         {
             throw StoreError(ex);
         }
@@ -98,25 +96,4 @@ internal static class ServerTrustStore
     private static ServerIdentityException StoreError(Exception cause) =>
         new("Не удалось прочитать или сохранить доверенный ключ сервера. Подключение заблокировано.", cause);
 
-    internal static void WriteJson<T>(string path, T value)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".part";
-        try
-        {
-            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-            if (!OperatingSystem.IsWindows())
-                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            using (var stream = new FileStream(temporary, options))
-            {
-                JsonSerializer.Serialize(stream, value);
-                stream.Flush(flushToDisk: true);
-            }
-            File.Move(temporary, path, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(temporary);
-        }
-    }
 }

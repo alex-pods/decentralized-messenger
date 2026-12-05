@@ -43,9 +43,9 @@ public static partial class Preview
         File.WriteAllBytes(originalFile, encoded.ToArray());
         WallpaperSettings imported;
         using (var stream = File.OpenRead(originalFile)) imported = await WallpaperSettings.Import(stream);
-        Expect(imported.ImagePath != null && File.Exists(imported.ImagePath) && imported.ImagePath != originalFile,
+        Expect(imported.ImagePath != null && WallpaperSettings.Database.Exists(imported.ImagePath) && imported.ImagePath != originalFile,
             "Wallpaper does not have its own saved copy");
-        using (var normalized = SKBitmap.Decode(imported.ImagePath))
+        using (var normalized = SKBitmap.Decode(WallpaperSettings.ReadImage(imported.ImagePath!)))
             Expect(normalized.Width == 2048 && normalized.Height <= 2048, "Wallpaper was not downsampled");
         foreach (var bytes in new[] { new byte[] { 1, 2, 3 }, new byte[WallpaperSettings.MaxBytes + 1] })
         {
@@ -193,7 +193,7 @@ public static partial class Preview
             .Single(b => Equals(b.Content, "Применить")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
         Expect(WallpaperSettings.Read() == new WallpaperSettings("jupiter", Blur: 3), "Apply did not persist wallpaper");
         Expect(ThemeSettings.ReadFrom(ThemeSettings.FilePath) == savedTheme, "Apply did not persist the imported palette");
-        Expect(!File.Exists(imported.ImagePath), "Unused imported wallpaper was not pruned");
+        Expect(!WallpaperSettings.Database.Exists(imported.ImagePath!), "Unused imported wallpaper was not pruned");
         File.Delete(themeFile);
         await Dispatcher.UIThread.InvokeAsync(() =>
         {

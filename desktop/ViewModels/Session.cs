@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace MessengerDesktop;
 
 public sealed class Navigator
@@ -13,7 +11,7 @@ public sealed class Navigator
 
 public static class SessionStore
 {
-    static string FilePath => Preview.Server != null
+    internal static string FilePath => Preview.Server != null
         ? Path.Combine(Preview.OutDir, "test-session.json")
         : Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -31,8 +29,8 @@ public static class SessionStore
         try
         {
             if (!File.Exists(FilePath)) return null;
-            var saved = JsonSerializer.Deserialize<Saved>(File.ReadAllText(FilePath));
-            if (saved is null || string.IsNullOrWhiteSpace(saved.Server) || string.IsNullOrWhiteSpace(saved.Token))
+            var saved = LocalEncryptedFile.ReadJson<Saved>(FilePath);
+            if (string.IsNullOrWhiteSpace(saved.Server) || string.IsNullOrWhiteSpace(saved.Token))
                 return null;
             return saved;
         }
@@ -54,7 +52,7 @@ public static class SessionStore
 
     public static void Save(MessengerClient api)
     {
-        ServerTrustStore.WriteJson(FilePath, new Saved
+        LocalEncryptedFile.WriteJson(FilePath, new Saved
         {
             Server = api.ServerBase,
             Token = api.Token ?? throw new InvalidOperationException("Missing session token."),
@@ -64,7 +62,7 @@ public static class SessionStore
 
     public static void Clear()
     {
-        try { if (File.Exists(FilePath)) File.Delete(FilePath); }
+        try { if (File.Exists(FilePath)) LocalEncryptedFile.Delete(FilePath); }
         catch { /* нет файла — не страшно */ }
     }
 }

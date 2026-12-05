@@ -8,13 +8,14 @@ internal sealed class LocalHistoryKey
 {
     const int NonceSize = 12;
     const int TagSize = 16;
+    internal const int Overhead = NonceSize + TagSize;
     private readonly byte[] _key;
     private readonly string _scope;
 
-    internal LocalHistoryKey(string keyPath, string scope)
+    internal LocalHistoryKey(string keyPath, string scope, bool create = true)
     {
         _scope = scope;
-        _key = ReadOrCreate(keyPath);
+        _key = ReadOrCreate(keyPath, create);
         if (_key.Length != 32) throw new CryptographicException("Invalid local history key.");
     }
 
@@ -46,15 +47,14 @@ internal sealed class LocalHistoryKey
         finally { CryptographicOperations.ZeroMemory(plaintext); }
     }
 
-    internal byte[] DecryptBytes(string slot, byte[] data)
+    internal byte[] DecryptBytes(string slot, ReadOnlySpan<byte> data)
     {
         if (data.Length < NonceSize + TagSize) throw new CryptographicException("Invalid local history record.");
         var plaintext = new byte[data.Length - NonceSize - TagSize];
         try
         {
             using var cipher = new AesGcm(_key, TagSize);
-            cipher.Decrypt(data.AsSpan(0, NonceSize), data.AsSpan(NonceSize + TagSize),
-                data.AsSpan(NonceSize, TagSize), plaintext, Context(slot));
+            cipher.Decrypt(data[..NonceSize], data[Overhead..], data.Slice(NonceSize, TagSize), plaintext, Context(slot));
             return plaintext;
         }
         catch
@@ -66,7 +66,7 @@ internal sealed class LocalHistoryKey
 
     private byte[] Context(string slot) => Encoding.UTF8.GetBytes("messenger-desktop-history-v1\0" + _scope + "\0" + slot);
 
-    private static byte[] ReadOrCreate(string path)
+    private static byte[] ReadOrCreate(string path, bool create)
     {
         byte[] Load()
         {
@@ -75,7 +75,7 @@ internal sealed class LocalHistoryKey
         }
 
         try { return Load(); }
-        catch (FileNotFoundException) { }
+        catch (FileNotFoundException) when (create) { }
 
         var key = RandomNumberGenerator.GetBytes(32);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";

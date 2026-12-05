@@ -1,4 +1,4 @@
-<UserControl xmlns:appearance="using:MessengerDesktop.Appearance" xmlns:screens="using:MessengerDesktop.Views" xmlns:views="using:MessengerDesktop.Views.Dialogs" xmlns:local="using:MessengerDesktop" xmlns:conv="using:Avalonia.Data.Converters" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="MessengerDesktop.Views.ShellView" x:Name="Root" KeyDown="OnShellKeyDown">
+<UserControl xmlns:attachments="using:MessengerDesktop.Attachments.Viewer" xmlns:appearance="using:MessengerDesktop.Appearance" xmlns:screens="using:MessengerDesktop.Views" xmlns:views="using:MessengerDesktop.Views.Dialogs" xmlns:local="using:MessengerDesktop" xmlns:conv="using:Avalonia.Data.Converters" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="MessengerDesktop.Views.ShellView" x:Name="Root" KeyDown="OnShellKeyDown">
   <Panel>
     <DockPanel>
     <Border DockPanel.Dock="Bottom" x:Name="ShellErrorBanner" Classes="inlineError">
@@ -301,7 +301,7 @@
                                 </StackPanel>
                               </Button>
                               <local:MessageTextPanel>
-                                <TextBlock Text="{Binding Text}" FontSize="15" LineHeight="21" TextWrapping="Wrap" Classes.deleted="{Binding IsDeleted}"/>
+                                <TextBlock Text="{Binding DisplayText}" IsVisible="{Binding HasDisplayText}" FontSize="15" LineHeight="21" TextWrapping="Wrap" Classes.deleted="{Binding IsDeleted}"/>
                                 <TextBlock Text="{Binding VisibleMeta}" IsVisible="{Binding VisibleMeta, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
                                            ToolTip.Tip="{Binding Meta}" Classes="caption" FontSize="11" TextWrapping="Wrap"/>
                               </local:MessageTextPanel>
@@ -310,6 +310,11 @@
                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><local:MessageImagePanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate><DataTemplate>
                                   <local:MessageImagePreview/>
+                                </DataTemplate></ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                              <ItemsControl ItemsSource="{Binding FileAttachments}" IsVisible="{Binding HasFiles}">
+                                <ItemsControl.ItemTemplate><DataTemplate>
+                                  <attachments:AttachmentCard/>
                                 </DataTemplate></ItemsControl.ItemTemplate>
                               </ItemsControl>
                               <ItemsControl ItemsSource="{Binding Chips}" IsVisible="{Binding HasReactions}">
@@ -382,8 +387,8 @@
                     DragDrop.DragOver="OnComposerDragOver" DragDrop.Drop="OnComposerDrop">
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <Button x:Name="AttachImagesButton" Classes="icon" Width="36" Height="36" VerticalAlignment="Bottom"
-                        ToolTip.Tip="Прикрепить фото" AutomationProperties.Name="Прикрепить фото"
-                        Command="{Binding OpenImageComposerCommand}" IsEnabled="{Binding CanOpenImageComposer}">
+                        ToolTip.Tip="Прикрепить вложение" AutomationProperties.Name="Прикрепить вложение"
+                        Click="OnAttachClick" IsEnabled="{Binding CanOpenImageComposer}">
                   <local:Glyph Data="{StaticResource IcPaperclip}" Width="19" Height="19"/>
                 </Button>
                 <TextBox x:Name="ComposerInput" Grid.Column="1" Classes="bare" Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="156" Watermark="{Binding ComposerWatermark}" AutomationProperties.Name="Сообщение"/>
@@ -448,7 +453,7 @@
                     <DataTemplate>
                       <StackPanel Spacing="8" Margin="0,0,0,16">
                         <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"/>
-                        <Image Source="{Binding Bitmap}" Stretch="Uniform" MaxHeight="360"
+                        <attachments:AnimatedAttachmentImage Source="{Binding Bitmap}" AnimationBytes="{Binding AnimationBytes}" Stretch="Uniform" MaxHeight="360"
                                HorizontalAlignment="Center" AutomationProperties.Name="{Binding Name}"/>
                         <TextBlock Text="{Binding Status}" Classes="caption" TextWrapping="Wrap"
                                    IsVisible="{Binding Status, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
@@ -464,6 +469,10 @@
             <views:ForwardPicker x:Name="ForwardPanel" IsVisible="{Binding Overlay, Converter={StaticResource Eq}, ConverterParameter=forward}"/>
             <screens:ImageComposerView x:Name="PhotoComposerPanel"
                                       IsVisible="{Binding Overlay, Converter={StaticResource Eq}, ConverterParameter=image-composer}"/>
+            <ContentControl x:Name="AttachmentComposerHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                            IsVisible="{Binding Overlay, Converter={StaticResource Eq}, ConverterParameter=attachment-composer}"/>
+            <attachments:AttachmentPlayerView Request="{Binding MediaViewer}"
+                                              IsVisible="{Binding Overlay, Converter={StaticResource Eq}, ConverterParameter=media}"/>
           </Panel>
         </DockPanel>
       </Border>

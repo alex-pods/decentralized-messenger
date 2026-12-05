@@ -144,14 +144,14 @@ public sealed partial class MessengerClient : IDisposable
         if (!res.IsSuccessStatusCode)
             throw ParseError(await res.Content.ReadAsStringAsync(ct), res.StatusCode);
         if (res.Content.Headers.ContentLength > maxBytes)
-            throw new InvalidDataException("Изображение больше 10 МБ");
+            throw new InvalidDataException("Вложение больше 10 МБ");
         await using var stream = await res.Content.ReadAsStreamAsync(ct);
         using var bytes = new MemoryStream();
         var buffer = new byte[81920];
         int read;
         while ((read = await stream.ReadAsync(buffer, ct)) > 0)
         {
-            if (bytes.Length + read > maxBytes) throw new InvalidDataException("Изображение больше 10 МБ");
+            if (bytes.Length + read > maxBytes) throw new InvalidDataException("Вложение больше 10 МБ");
             bytes.Write(buffer, 0, read);
         }
         return (bytes.ToArray(), res.Headers.ETag?.ToString());

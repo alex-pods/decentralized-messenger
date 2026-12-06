@@ -6,9 +6,21 @@ namespace Messenger.SecretChats;
 
 internal static class SecretChatWire
 {
-    public const int Version = 1;
+    public const int Version = 2;
     public const int RequestLimit = 32 * 1024;
     public const int CiphertextLimit = 16 * 1024;
+
+    /// Cipher suites: "olm" is the classic elliptic-curve Olm session, "pq1"
+    /// establishes the session with ML-KEM-768 and advances a symmetric ratchet.
+    public const string OlmSuite = "olm";
+    public const string Pq1Suite = "pq1";
+
+    public static bool IsSuite(string? suite) => suite is OlmSuite or Pq1Suite;
+
+    /// Byte length of the raw prekey for the suite: a Curve25519 one-time key
+    /// for "olm", an ML-KEM-768 encapsulation key for "pq1".
+    public static int PrekeyBytes(string suite) => suite == Pq1Suite ? 1184 : 32;
+
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static string DeviceId(byte[] publicKey) => Hex(SHA256.HashData(publicKey));
@@ -22,6 +34,11 @@ internal static class SecretChatWire
 
     public static string PrekeyContext(string server, SecretRoom room) =>
         string.Join('\n', "messenger-secret-prekey-v1", server, room.Id, room.Initiator.Id, room.Recipient.Id);
+
+    /// Context for the "pq1" suite: signs the ML-KEM key and keys the session
+    /// root, binding both to the server, the chat and the two devices.
+    public static string PqContext(string server, SecretRoom room) =>
+        string.Join('\n', "messenger-secret-pq1-v1", server, room.Id, room.Initiator.Id, room.Recipient.Id);
 
     public static string VerificationCode(string server, SecretRoom room)
     {
@@ -50,7 +67,7 @@ internal sealed record SecretDevice(string Id, string UserId, string SigningKey,
 {
     public string Label => "Desktop " + Id[..6].ToUpperInvariant();
 }
-internal sealed record SecretInvite(string ChatId, string RecipientDeviceId);
+internal sealed record SecretInvite(string ChatId, string RecipientDeviceId, string Suite);
 internal sealed record SecretAccept(string ChatId, string Prekey, string Signature);
 internal sealed record SecretConfirm(string ChatId, SecretPacket? Bootstrap);
 internal sealed record SecretPacket(string Id, int Kind, string Ciphertext);
@@ -58,7 +75,8 @@ internal sealed record SecretPost(string ChatId, SecretPacket Packet);
 internal sealed record SecretRead(string ChatId, long After);
 internal sealed record SecretEnvelope(long Sequence, string Id, string SenderDeviceId, long Kind, string Ciphertext, string SentAt);
 internal sealed record SecretRoom(string Id, SecretDevice Initiator, SecretDevice Recipient,
-    string? Prekey, string? PrekeySignature, bool InitiatorConfirmed, bool RecipientConfirmed)
+    string? Prekey, string? PrekeySignature, bool InitiatorConfirmed, bool RecipientConfirmed,
+    string Suite)
 {
     public bool Accepted => Prekey is not null;
     public bool Active => InitiatorConfirmed && RecipientConfirmed;

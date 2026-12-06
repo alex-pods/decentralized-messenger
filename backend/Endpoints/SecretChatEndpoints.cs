@@ -52,12 +52,14 @@ internal static class SecretChatEndpoints
             case "invite":
                 var invitation = Body<SecretInvite>(request);
                 CheckChat(invitation.ChatId);
-                if (!SecretChatWire.IsHex(invitation.RecipientDeviceId, 64)) throw Invalid();
+                if (!SecretChatWire.IsHex(invitation.RecipientDeviceId, 64) ||
+                    !SecretChatWire.IsSuite(invitation.Suite)) throw Invalid();
                 return Results.Ok(await store.Invite(user, device, invitation));
             case "accept":
                 var acceptance = Body<SecretAccept>(request);
                 CheckChat(acceptance.ChatId);
-                if (!OlmValue(acceptance.Prekey, 32) || !OlmValue(acceptance.Signature, 64)) throw Invalid();
+                var suite = await store.Suite(acceptance.ChatId) ?? throw Invalid();
+                if (!PrekeyValue(acceptance.Prekey, suite) || !OlmValue(acceptance.Signature, 64)) throw Invalid();
                 return Results.Ok(await store.Accept(device, acceptance));
             case "confirm":
                 var confirmation = Body<SecretConfirm>(request);
@@ -100,6 +102,13 @@ internal static class SecretChatEndpoints
             length < 32 || Convert.ToBase64String(decoded.AsSpan(0, length)) != packet.Ciphertext)
             throw Invalid();
     }
+
+    /// Prekey shape depends on the room's suite: an unpadded Curve25519 key
+    /// for "olm", a padded ML-KEM-768 encapsulation key for "pq1".
+    static bool PrekeyValue(string? value, string suite) =>
+        suite == SecretChatWire.Pq1Suite
+            ? SecretChatWire.Base64(value, SecretChatWire.PrekeyBytes(suite))
+            : OlmValue(value, SecretChatWire.PrekeyBytes(suite));
 
     static bool OlmValue(string? value, int bytes)
     {

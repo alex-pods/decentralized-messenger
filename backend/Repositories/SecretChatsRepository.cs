@@ -15,6 +15,7 @@ internal sealed partial class SecretChatsRepository(DbConnectionFactory db, Time
     const string RoomQuery = """
         SELECT r.id AS Id, r.prekey AS Prekey, r.prekey_signature AS PrekeySignature,
                r.initiator_confirmed AS InitiatorConfirmed, r.recipient_confirmed AS RecipientConfirmed,
+               r.suite AS Suite,
                a.id AS InitiatorId, a.user_id AS InitiatorUser, a.signing_key AS InitiatorSigning, a.exchange_key AS InitiatorExchange,
                b.id AS RecipientId, b.user_id AS RecipientUser, b.signing_key AS RecipientSigning, b.exchange_key AS RecipientExchange
         FROM secret_rooms r
@@ -96,8 +97,8 @@ internal sealed partial class SecretChatsRepository(DbConnectionFactory db, Time
         if (count >= RoomLimit || recipientCount >= RoomLimit)
             throw AppException.Conflict("secret_rooms_full", "Достигнут лимит секретных чатов.");
         var inserted = await c.ExecuteAsync("""
-            INSERT OR IGNORE INTO secret_rooms (id, initiator_id, recipient_id) VALUES (@chat, @deviceId, @id)
-            """, new { chat = request.ChatId, deviceId, id }, tx);
+            INSERT OR IGNORE INTO secret_rooms (id, initiator_id, recipient_id, suite) VALUES (@chat, @deviceId, @id, @Suite)
+            """, new { chat = request.ChatId, deviceId, id, request.Suite }, tx);
         if (inserted == 0) throw Conflict();
         var room = await Find(c, tx, deviceId, request.ChatId) ?? throw Missing();
         tx.Commit();
@@ -194,6 +195,12 @@ internal sealed partial class SecretChatsRepository(DbConnectionFactory db, Time
             """, new { packet.Id, chatId, deviceId, packet.Kind, packet.Ciphertext, time = clock.GetUtcNow().ToString("O") }, tx);
     }
 
+    public async Task<string?> Suite(string chatId)
+    {
+        using var c = db.Open();
+        return await c.QuerySingleOrDefaultAsync<string>("SELECT suite FROM secret_rooms WHERE id = @chatId", new { chatId });
+    }
+
     static async Task<SecretRoom?> Find(IDbConnection c, IDbTransaction? tx, string deviceId, string chatId) =>
         (await c.QuerySingleOrDefaultAsync<RoomRow>(
             RoomQuery + " AND r.id = @chatId", new { deviceId, chatId }, tx))?.ToRoom();
@@ -217,9 +224,10 @@ internal sealed partial class SecretChatsRepository(DbConnectionFactory db, Time
         public string RecipientUser { get; set; } = "";
         public string RecipientSigning { get; set; } = "";
         public string RecipientExchange { get; set; } = "";
+        public string Suite { get; set; } = "";
         public SecretRoom ToRoom() => new(Id,
             new(InitiatorId, InitiatorUser, InitiatorSigning, InitiatorExchange),
             new(RecipientId, RecipientUser, RecipientSigning, RecipientExchange),
-            Prekey, PrekeySignature, InitiatorConfirmed, RecipientConfirmed);
+            Prekey, PrekeySignature, InitiatorConfirmed, RecipientConfirmed, Suite);
     }
 }

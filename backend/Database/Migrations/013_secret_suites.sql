@@ -1,0 +1,1 @@
+ALTER TABLE secret_rooms ADD COLUMN suite TEXT NOT NULL DEFAULT 'olm';

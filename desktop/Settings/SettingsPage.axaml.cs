@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Threading;
+using MessengerDesktop.Translation;
 
 namespace MessengerDesktop.Settings;
 
@@ -45,6 +46,14 @@ public sealed partial class SettingsPage : UserControl
             CurrentReaction.Emoji = emoji;
         };
         TagSearch.IsCheckedChanged += async (_, _) => await ChangeTagSearch();
+        TranslationTarget.ItemsSource = TranslationLanguages.All;
+        TranslationTarget.SelectedItem = TranslationLanguages.Find(prefs.TranslationTargetLanguage);
+        TranslationTarget.SelectionChanged += (_, _) =>
+        {
+            if (TranslationTarget.SelectedItem is TranslationLanguage language &&
+                language.Code != AppPreferences.Current.TranslationTargetLanguage)
+                AppPreferences.Update(p => p with { TranslationTargetLanguage = language.Code });
+        };
         Appearance.Click += (_, _) => vm.NavigateWorkspace(WorkspacePage.Appearance);
     }
 

@@ -36,6 +36,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="BergamotTranslatorSharp" Version="0.7.0" />
+    <PackageReference Include="LanguageDetection.Ai" Version="1.1.0" />
+    <PackageReference Include="Panlingo.LanguageIdentification.FastText" Version="0.8.1" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.11" />
     <PackageReference Include="Avalonia" Version="11.2.1" />

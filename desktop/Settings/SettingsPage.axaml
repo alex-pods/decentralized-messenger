@@ -57,6 +57,13 @@
           </Expander>
         </StackPanel>
         <Border Classes="workspaceDivider"/>
+        <StackPanel Spacing="6" Margin="8,0">
+          <TextBlock Text="Перевод сообщений" Classes="workspaceSection"/>
+          <TextBlock Text="Язык перевода по умолчанию" TextWrapping="Wrap"/>
+          <ComboBox x:Name="TranslationTarget" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="Язык перевода по умолчанию"/>
+        </StackPanel>
+        <Border Classes="workspaceDivider"/>
         <Expander Header="Сервер" Classes="workspaceDisclosure" HorizontalAlignment="Stretch">
           <SelectableTextBlock Text="{Binding ServerLabel}" Classes="caption" Margin="8,4" TextWrapping="Wrap"/>
         </Expander>

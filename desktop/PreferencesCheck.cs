@@ -14,11 +14,20 @@ public static class PreferencesCheck
         {
             AppPreferences.FilePath = Path.Combine(directory, "settings.json");
             AppPreferences.Load();
-            var expected = new UserPreferences { SendMode = SendMode.Enter, DoubleClick = DoubleClickAction.React, DoubleClickReaction = "🔥" };
+            var expected = new UserPreferences
+            {
+                SendMode = SendMode.Enter, DoubleClick = DoubleClickAction.React, DoubleClickReaction = "🔥",
+                TranslationTargetLanguage = "en"
+            };
             AppPreferences.Update(_ => expected);
             AppPreferences.Load();
             Require(AppPreferences.Current == expected && AppPreferences.SaveError == null, "Settings did not survive reload");
-            File.WriteAllText(AppPreferences.FilePath, "{\"SendMode\":999,\"DoubleClick\":-1,\"DoubleClickReaction\":\"unknown\"}");
+            File.WriteAllText(AppPreferences.FilePath, "{\"SendMode\":\"Enter\"}");
+            AppPreferences.Load();
+            Require(AppPreferences.Current is { SendMode: SendMode.Enter, TranslationTargetLanguage: "ru" },
+                "Older settings did not preserve the send mode and use the default translation language");
+            File.WriteAllText(AppPreferences.FilePath,
+                "{\"SendMode\":999,\"DoubleClick\":-1,\"DoubleClickReaction\":\"unknown\",\"TranslationTargetLanguage\":\"unknown\"}");
             AppPreferences.Load();
             Require(AppPreferences.Current == new UserPreferences(), "Invalid preference values were accepted");
             File.WriteAllText(AppPreferences.FilePath, "broken");

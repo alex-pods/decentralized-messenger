@@ -82,7 +82,12 @@ internal static class Program
             Preview.SecretChatsOnly = true;
         }
 
-        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        try { BuildAvaloniaApp().StartWithClassicDesktopLifetime(args); }
+        finally
+        {
+            Translation.MessageTranslator.Shutdown();
+            Translation.TranslationLanguages.Shutdown();
+        }
         return 0;
     }
 

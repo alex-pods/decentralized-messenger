@@ -33,6 +33,10 @@ internal static class TranslationLanguages
         new("ja", "Японский", "jpn")
     ];
 
+    static readonly object FastTextGate = new();
+    static bool _shuttingDown;
+    static bool _fastTextUnavailable;
+
     static readonly Lazy<FastTextDetector> FastText = new(() =>
     {
         var detector = new FastTextDetector();
@@ -62,18 +66,46 @@ internal static class TranslationLanguages
     internal static TranslationLanguage? Detect(string text)
     {
         if (!text.Any(char.IsLetter)) return null;
-        // FastText ships native libraries for x64 and arm64. Keep detection on Windows x86 as well.
-        if (RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
+        // FastText 0.8.1 ships native libraries for x64 and arm64 on these three OSes.
+        if ((OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || MessageTranslator.HasLinuxGlibc(2, 32)) &&
+            RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64)
         {
-            var code = ManagedDetector.Value.Detect(text);
-            return All.FirstOrDefault(language => language.DetectionCode == code);
+            lock (FastTextGate)
+            {
+                if (_shuttingDown) return null;
+                if (!_fastTextUnavailable)
+                {
+                    try { return DetectWithFastText(text); }
+                    catch (Exception ex) when (MessageTranslator.IsNativeLoadError(ex))
+                    {
+                        MessageTranslator.LogFailure("native language detector loading", ex);
+                        _fastTextUnavailable = true;
+                    }
+                }
+            }
         }
+        var code = ManagedDetector.Value.Detect(text);
+        return All.FirstOrDefault(language => language.DetectionCode == code);
+    }
 
+    static TranslationLanguage? DetectWithFastText(string text)
+    {
         var predictions = FastText.Value.Predict(text.ReplaceLineEndings(" "), count: 2).ToArray();
         if (predictions is not [var best, ..] || best.Probability < 0.25 ||
             (predictions is [_, var second] && best.Probability - second.Probability < 0.10)) return null;
 
         const string prefix = "__label__";
         return best.Label.StartsWith(prefix, StringComparison.Ordinal) ? Find(best.Label[prefix.Length..]) : null;
+    }
+
+    internal static void Shutdown()
+    {
+        lock (FastTextGate)
+        {
+            _shuttingDown = true;
+            if (!FastText.IsValueCreated) return;
+            try { FastText.Value.Dispose(); }
+            catch (Exception ex) { MessageTranslator.LogFailure("native language detector disposal", ex); }
+        }
     }
 }

@@ -18,7 +18,15 @@
         <ComboBox x:Name="TargetLanguage" HorizontalAlignment="Stretch" AutomationProperties.Name="Язык перевода"/>
       </StackPanel>
     </Grid>
+    <TextBlock Text="Перевод выполняется на устройстве. Текст сообщения не отправляется сторонним сервисам."
+               TextWrapping="Wrap" Classes="caption"/>
     <TextBlock x:Name="Status" IsVisible="False" TextWrapping="Wrap" Classes="caption"/>
+    <TextBlock x:Name="DownloadDetails" IsVisible="False" TextWrapping="Wrap"/>
+    <StackPanel x:Name="DownloadProgress" IsVisible="False" Spacing="5">
+      <ProgressBar x:Name="DownloadBar" Minimum="0" Maximum="100" IsIndeterminate="True"
+                   AutomationProperties.Name="Загрузка моделей перевода"/>
+      <TextBlock x:Name="DownloadedBytes" Classes="caption" TextWrapping="Wrap"/>
+    </StackPanel>
     <ScrollViewer x:Name="ResultScroll" IsVisible="False" Classes="dialogScroll" HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto" AllowAutoHide="False" MaxHeight="240">
       <SelectableTextBlock x:Name="Result" TextWrapping="Wrap" AutomationProperties.Name="Переведённое сообщение"/>

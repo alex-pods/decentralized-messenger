@@ -351,7 +351,10 @@ public partial class ShellViewModel
                 var fresh = MessageMapper.ToItem(m, _me.Id, NameOf);
                 existing.Text = fresh.Text;
                 if (m.Attachments != null || fresh.IsDeleted || fresh.IsNotStored)
+                {
+                    existing.Attachments = fresh.Attachments;
                     existing.Images = fresh.Images;
+                }
                 existing.Meta = fresh.Meta;
                 existing.Forwarded = fresh.Forwarded;
                 existing.ForwardedTip = fresh.ForwardedTip;
@@ -756,6 +759,8 @@ public partial class ShellViewModel
                 RemovePin(unpinned);
                 break;
             case "message_deleted":
+                if (e.ChatId == SelectedChat?.Id && e.MessageId == MediaViewer?.Attachment.MessageId && Overlay == "media")
+                    CloseOverlay();
                 if (e.ChatId == SelectedChat?.Id && e.MessageId == _imageMessageId && Overlay == "images")
                     CloseOverlay();
                 if (e.ChatId is { } deletedChat && e.MessageId is { } deletedId)
@@ -847,7 +852,10 @@ public partial class ShellViewModel
             var fresh = MessageMapper.ToItem(message, _me.Id, NameOf);
             existing.Text = fresh.Text;
             if (message.Attachments != null || fresh.IsDeleted || fresh.IsNotStored)
+            {
+                existing.Attachments = fresh.Attachments;
                 existing.Images = fresh.Images;
+            }
             existing.Meta = fresh.Meta;
             existing.Forwarded = fresh.Forwarded;
             existing.ForwardedTip = fresh.ForwardedTip;
@@ -877,7 +885,7 @@ public partial class ShellViewModel
     void UpdateChatPreview(ChatItem chat, MessageDto message)
     {
         if (message.Sequence < chat.LastMessageSequence) return;
-        chat.SetPreview(MessageMapper.PreviewAuthor(message.SenderId, _me.Id, NameOf), MessageMapper.Body(message));
+        chat.SetPreview(MessageMapper.PreviewAuthor(message.SenderId, _me.Id, NameOf), MessageMapper.PreviewBody(message));
         chat.Time = MessageMapper.FormatTime(message.SentAt);
         UpdateChatOrder(chat, message.Id, message.Sequence,
             DateTimeOffset.TryParse(message.SentAt, out var sentAt) ? sentAt : null);

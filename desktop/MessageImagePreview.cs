@@ -4,13 +4,14 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using MessengerDesktop.Attachments.Viewer;
 
 namespace MessengerDesktop;
 
 /// <summary>Loads a thumbnail only while its message is attached to the view.</summary>
 public sealed class MessageImagePreview : Button
 {
-    readonly Image _image = new() { Stretch = Stretch.UniformToFill };
+    readonly AnimatedAttachmentImage _image = new() { Stretch = Stretch.UniformToFill };
     readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8), FontSize = 12 };
     readonly Border _more = new()
     {
@@ -32,10 +33,23 @@ public sealed class MessageImagePreview : Button
         Padding = new Thickness(0);
         MinWidth = MinHeight = 0;
         ClipToBounds = true;
-        Content = new Grid { ClipToBounds = true, Children = { _image, _status, _more } };
+        Content = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true,
+            Child = new Grid { ClipToBounds = true, Children = { _image, _status, _more } } };
+        _image.PlaybackChanged += () =>
+        {
+            if (!_image.HasAnimation)
+            {
+                if (_image.Source != null) _status.IsVisible = false;
+                return;
+            }
+            _status.Text = _image.IsPlaying ? "GIF · Ⅱ" : "GIF · ▶";
+            _status.IsVisible = true;
+            _status.VerticalAlignment = VerticalAlignment.Bottom;
+        };
         DataContextChanged += (_, _) => { if (_attached) Load(); };
         Click += (_, e) =>
         {
+            if (_image.HasAnimation) { _ = _image.Toggle(); e.Handled = true; return; }
             var message = this.GetVisualAncestors().OfType<ItemsControl>()
                 .Select(c => c.DataContext).OfType<MessageItem>().FirstOrDefault();
             var vm = this.FindAncestorOfType<Views.ShellView>()?.DataContext as ShellViewModel;
@@ -81,6 +95,7 @@ public sealed class MessageImagePreview : Button
             if (ct.IsCancellationRequested) { bitmap.Dispose(); return; }
             _image.Source = _bitmap = bitmap;
             _status.IsVisible = false;
+            _image.AnimationBytes = bytes.Length >= 3 && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F' ? bytes : null;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception)
@@ -95,8 +110,11 @@ public sealed class MessageImagePreview : Button
         _load?.Cancel();
         _load?.Dispose();
         _load = null;
+        _image.AnimationBytes = null;
+        _image.Clear();
         _image.Source = null;
         _bitmap?.Dispose();
         _bitmap = null;
+        _status.VerticalAlignment = VerticalAlignment.Top;
     }
 }

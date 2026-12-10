@@ -149,6 +149,7 @@ public partial class ShellView
             };
             menu.Items.Add(copy);
         }
+        AddAttachmentActions(menu, message);
         if (_vm.CanForward) menu.Items.Add(ActionItem("Переслать", "IcForward", _vm.ShowForwardCommand));
         if (_vm.CanEdit) menu.Items.Add(ActionItem("Редактировать", "IcEdit", _vm.BeginEditCommand));
         if (_vm.CanPinLocally) menu.Items.Add(ActionItem(_vm.LocalPinActionLabel, "IcDevice", _vm.ToggleLocalPinCommand));

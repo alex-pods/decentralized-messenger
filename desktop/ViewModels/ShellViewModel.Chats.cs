@@ -17,7 +17,7 @@ public partial class ShellViewModel
         IsOpeningChat = false;
         ConversationLoadError = null;
         ClearMembersPanel();
-        if (Overlay is "images" or ImageComposerOverlay) CloseOverlay();
+        if (Overlay is "images" or "media" or ImageComposerOverlay or AttachmentComposerOverlay) CloseOverlay();
         HasMore = false;
         ClearGroupActivity();
         if (HasWorkspacePage(WorkspacePage.Members) || HasWorkspacePage(WorkspacePage.Pins)) ResetWorkspace();

@@ -26,7 +26,7 @@ public partial class ShellView : UserControl
         SidebarResults.AddHandler(InputElement.KeyDownEvent, OnSearchResultKeyDown, RoutingStrategies.Tunnel);
         SizeChanged += (_, _) => UpdateNavigation();
         AttachedToVisualTree += (_, _) => UpdateNavigation();
-        DataContextChanged += (_, _) => Hook();
+        DataContextChanged += (_, _) => { CancelAttachmentSaves(); Hook(); };
         ChatList.SelectionChanged += (_, _) =>
         {
             if (_filtering || ChatList.SelectedItem is not ChatItem chat || chat.Id == _vm?.SelectedChat?.Id) return;
@@ -36,6 +36,9 @@ public partial class ShellView : UserControl
         AttachedToVisualTree += (_, _) => EnsureLogHooks();
         DetachedFromVisualTree += (_, _) => TeardownLogHooks();
         DetachedFromVisualTree += (_, _) => CancelSidebarSearch();
+        DetachedFromVisualTree += (_, _) => CancelAttachmentSaves();
+        AttachedToVisualTree += (_, _) => SyncAttachmentComposer();
+        DetachedFromVisualTree += (_, _) => _attachmentComposeView?.Dispose();
         this.FindControl<ListBox>("Log")?.AddHandler(InputElement.PointerPressedEvent, OnLogPressed, RoutingStrategies.Tunnel);
         ComposerInput.AddHandler(InputElement.KeyDownEvent, OnComposerKeyDown, RoutingStrategies.Tunnel);
         ComposerInput.AddHandler(InputElement.KeyDownEvent, OnComposerPaste, RoutingStrategies.Tunnel);
@@ -129,7 +132,7 @@ public partial class ShellView : UserControl
         OverlaySheet.Margin = new Thickness(inset, upperInset, inset, inset);
         OverlaySheet.Padding = new Thickness(compactSheet ? 16 : 20);
         OverlaySheet.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-        OverlaySheet.VerticalAlignment = _vm?.Overlay is "images" or ShellViewModel.ImageComposerOverlay ? Avalonia.Layout.VerticalAlignment.Bottom :
+        OverlaySheet.VerticalAlignment = _vm?.Overlay is "images" or "media" or ShellViewModel.ImageComposerOverlay or ShellViewModel.AttachmentComposerOverlay ? Avalonia.Layout.VerticalAlignment.Bottom :
             forwarding ? Avalonia.Layout.VerticalAlignment.Top : Avalonia.Layout.VerticalAlignment.Center;
         OverlaySheet.MaxWidth = _vm?.Overlay switch
         {
@@ -137,7 +140,9 @@ public partial class ShellView : UserControl
             "group" => 428,
             "forward" => 442,
             "images" => 560,
+            "media" => 640,
             ShellViewModel.ImageComposerOverlay => 560,
+            ShellViewModel.AttachmentComposerOverlay => 560,
             _ => 420
         };
         OverlaySheet.MaxHeight = Math.Clamp(Bounds.Height - OverlaySheet.Margin.Top - OverlaySheet.Margin.Bottom, 100, 680);
@@ -214,6 +219,8 @@ public partial class ShellView : UserControl
 
     void OnShellPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(ShellViewModel.SelectedChat)) CancelAttachmentSaves();
+        if (e.PropertyName == nameof(ShellViewModel.AttachmentComposer)) SyncAttachmentComposer();
         if (e.PropertyName == nameof(ShellViewModel.Overlay)) UpdateOverlayLayout();
         if (e.PropertyName is nameof(ShellViewModel.ChatListLoading) or nameof(ShellViewModel.ChatListError))
             UpdateSidebarResults();
@@ -233,6 +240,7 @@ public partial class ShellView : UserControl
                 if (_vm?.OverlayOpen == true)
                 {
                     if (_vm.Overlay == ShellViewModel.ImageComposerOverlay && PhotoComposerPanel.FocusFirstAction()) return;
+                    if (_vm.Overlay == ShellViewModel.AttachmentComposerOverlay && _attachmentComposeView?.FocusFirstAction() == true) return;
                     var target = _vm.Overlay is "direct" or "group" or "forward"
                         ? OverlaySheet.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(c => c.IsEffectivelyVisible && c.IsEffectivelyEnabled)
                         : null;
@@ -275,6 +283,7 @@ public partial class ShellView : UserControl
         _chatPosition = null;
         _workspaceViews.Clear();
         _vm = DataContext as ShellViewModel;
+        SyncAttachmentComposer();
         _presentedChatId = _vm?.SelectedChat?.Id;
         _showChats = _presentedChatId == null;
         if (_vm != null)

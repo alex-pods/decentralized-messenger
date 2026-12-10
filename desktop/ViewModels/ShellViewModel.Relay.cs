@@ -77,7 +77,7 @@ public partial class ShellViewModel
 
         _liveMessages.Add(message);
         if (_liveMessages.Count > MaxLiveMessages) DismissRelay(_liveMessages[0].Id);
-        if (SelectedChat?.Id == chatId)
+        if (SelectedChat?.Id == chatId && !IsViewingSearchContext)
         {
             InsertInOrder(MessageMapper.ToItem(message, _me.Id, NameOf));
             if (Messages.LastOrDefault()?.Id == message.Id) RequestScroll(force: message.SenderId == _me.Id);

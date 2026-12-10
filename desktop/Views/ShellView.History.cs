@@ -32,16 +32,17 @@ public partial class ShellView
     bool IsNearBottom() => _logScroll is { } scroll &&
         scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y <= 48;
 
-    void OnLatestMessagesClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    async void OnLatestMessagesClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        if (_vm is { IsViewingSearchContext: true } vm) await vm.ReturnToLatestMessagesCommand.ExecuteAsync(null);
         if (ComposerInput.IsEffectivelyEnabled) ComposerInput.Focus();
         Scroll(force: true);
     }
 
     void UpdateLatestMessages()
     {
-        LatestMessages.IsVisible = _visiblePage == null && _vm?.HasChat == true && _logScroll is { } scroll &&
-            scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y > 160;
+        LatestMessages.IsVisible = _visiblePage == null && _vm?.HasChat == true &&
+            (_vm.IsViewingSearchContext || _logScroll is { } scroll && scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y > 160);
     }
 
     void OnLogSelectionChanged(object? sender, SelectionChangedEventArgs e)

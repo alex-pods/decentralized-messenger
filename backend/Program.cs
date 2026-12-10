@@ -7,10 +7,17 @@ using Messenger.Api.Repositories;
 using Messenger.Api.Services;
 using Messenger.Api.Realtime;
 using Messenger.Api.Antispam;
+using Messenger.Api.Search;
 
-SqlMapper.AddTypeHandler(new SecretTypeHandler(new SecretCipher()));
+var storageCipher = new SecretCipher();
+SqlMapper.AddTypeHandler(new SecretTypeHandler(storageCipher));
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddSingleton(storageCipher);
+builder.Services.AddSingleton(SearchOptions.Read(builder.Configuration));
+builder.Services.AddSingleton<EmbeddingClient>();
+builder.Services.AddSingleton<SearchRepository>();
+builder.Services.AddHostedService<SearchIndexer>();
 builder.Services.AddSingleton(AntispamOptions.Read(builder.Configuration));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(SecretChatOptions.Read(builder.Configuration));
@@ -150,5 +157,6 @@ app.MapServerIdentityEndpoints();
 app.MapThemesEndpoints();
 app.MapCapabilitiesEndpoints();
 app.MapAntispamEndpoints();
+app.MapSearch();
 
 app.Run();

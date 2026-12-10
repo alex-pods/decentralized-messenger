@@ -158,7 +158,7 @@
         <Panel>
         <appearance:WallpaperLayer x:Name="ConversationWallpaper"/>
         <Grid x:Name="ConversationSurface" RowDefinitions="Auto,*,Auto">
-          <Border x:Name="ConversationHeader" IsVisible="{Binding HasChat}" Classes="chatHeader"><Grid x:Name="ConversationHeaderContent" ColumnDefinitions="Auto,*,Auto,Auto" MinHeight="60" Margin="16,0" PointerPressed="OnDragAreaPressed">
+          <Border x:Name="ConversationHeader" IsVisible="{Binding HasChat}" Classes="chatHeader"><Grid x:Name="ConversationHeaderContent" ColumnDefinitions="Auto,*,Auto,Auto,Auto" MinHeight="60" Margin="16,0" PointerPressed="OnDragAreaPressed">
             <Button x:Name="BackToChats" Classes="icon" Click="OnShowChats" IsVisible="False" ToolTip.Tip="К чатам">
               <local:Glyph Data="{StaticResource IcArrowLeft}"/>
             </Button>
@@ -183,12 +183,23 @@
                     ToolTip.Tip="К последним сообщениям" AutomationProperties.Name="К последним сообщениям">
               <local:Glyph Data="{StaticResource IcChevronDown}" Width="18" Height="18"/>
             </Button>
-            <Button x:Name="ChatActions" Grid.Column="3" Classes="icon" ToolTip.Tip="Действия чата" AutomationProperties.Name="Действия чата" Click="OnChatMenuClick" VerticalAlignment="Center">
+            <Button Grid.Column="3" Classes="icon" ToolTip.Tip="Поиск в чате · Ctrl+F" AutomationProperties.Name="Поиск в чате"
+                    Command="{Binding OpenMessageSearchCommand}" IsEnabled="{Binding !IsOpeningChat}" VerticalAlignment="Center">
+              <local:Glyph Data="{StaticResource IcSearch}"/>
+            </Button>
+            <Button x:Name="ChatActions" Grid.Column="4" Classes="icon" ToolTip.Tip="Действия чата" AutomationProperties.Name="Действия чата" Click="OnChatMenuClick" VerticalAlignment="Center">
               <local:Glyph Data="{StaticResource IcMore}"/>
             </Button>
           </Grid></Border>
           <Border Grid.Row="1" Classes="screen" Background="Transparent" Margin="0" BorderThickness="0" CornerRadius="0">
             <DockPanel>
+              <Border DockPanel.Dock="Top" Background="{DynamicResource ChatSidebarBrush}" Padding="12,4"
+                      IsVisible="{Binding IsViewingSearchContext}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="Фрагмент истории из поиска" Classes="caption" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <Button Grid.Column="1" Content="К последним" Command="{Binding ReturnToLatestMessagesCommand}"/>
+                </Grid>
+              </Border>
               <Border DockPanel.Dock="Top" Background="{DynamicResource ChatSidebarBrush}" Padding="15,3" BorderThickness="0,0,0,1"
                       BorderBrush="{DynamicResource ChatDividerBrush}" IsVisible="{Binding HasPins}">
                 <Grid ColumnDefinitions="*,Auto">
@@ -469,6 +480,8 @@
             <views:ForwardPicker x:Name="ForwardPanel" IsVisible="{Binding Overlay, Converter={StaticResource Eq}, ConverterParameter=forward}"/>
             <screens:ImageComposerView x:Name="PhotoComposerPanel"
                                       IsVisible="{Binding Overlay, Converter={StaticResource Eq}, ConverterParameter=image-composer}"/>
+            <screens:MessageSearchView x:Name="MessageSearchPanel"
+                                       IsVisible="{Binding Overlay, Converter={StaticResource Eq}, ConverterParameter=message-search}"/>
             <ContentControl x:Name="AttachmentComposerHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                             IsVisible="{Binding Overlay, Converter={StaticResource Eq}, ConverterParameter=attachment-composer}"/>
             <attachments:AttachmentPlayerView Request="{Binding MediaViewer}"

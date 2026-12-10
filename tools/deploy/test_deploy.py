@@ -11,6 +11,17 @@ import remote
 
 
 class DeployTests(unittest.TestCase):
+    def test_embeddings_url_requires_private_inference_configuration(self):
+        req = {'action': 'preflight', 'name': 'test', 'port': 18090, 'listen': '127.0.0.1',
+               'path_base': '', 'profile': 'current', 'embeddings_url': 'http://embeddings:8091'}
+        remote.validate(req)
+        for value in ['file:///tmp/model', 'http://user:secret@host', 'http://host?text=secret',
+                      'http://host#fragment', '--network=host', True]:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                remote.validate({**req, 'embeddings_url': value})
+        with self.assertRaises(ValueError):
+            remote.validate({**req, 'profile': 'legacy'})
+
     def test_readiness_uses_explicit_backend_contract(self):
         req={'revision':'a'*40}
         self.assertTrue(remote.ready({'status':'ok','revision':'a'*40},req))

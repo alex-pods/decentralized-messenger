@@ -190,8 +190,20 @@ def deploy(request):
             '-e', 'MESSENGER_PATH_BASE='+request['path_base'], *extra, image, capture_output=True).stdout.strip()
         docker('start', container_id, stdout=subprocess.DEVNULL)
         wait_ready(request)
-        return {'name':name, 'revision':request['revision'], 'profile':request.get('profile','legacy'), 'container':container, 'volume':volume,
+        result = {'name':name, 'revision':request['revision'], 'profile':request.get('profile','legacy'), 'container':container, 'volume':volume,
                 'url':f"http://{request['listen']}:{request['port']}{request['path_base']}"}
+        if profile == 'current':
+            url = f"http://127.0.0.1:{request['port']}{request['path_base']}/identity/proof"
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            proof = urllib.request.Request(url, b'{"nonce":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}',
+                                           {'Content-Type': 'application/json'})
+            try:
+                with opener.open(proof, timeout=4) as response:
+                    import base64
+                    result['fingerprint'] = hashlib.sha256(base64.b64decode(json.load(response)['public_key'], validate=True)).hexdigest()
+            except (OSError, ValueError, KeyError, TypeError):
+                pass  # Older current-profile revisions may not expose server identity.
+        return result
     except Exception:
         if container_id: docker('rm', '-f', container_id, stdout=subprocess.DEVNULL)
         if built: subprocess.run(['docker','image','rm', image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

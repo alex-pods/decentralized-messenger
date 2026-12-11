@@ -64,6 +64,19 @@ public sealed class AccountsPage : ScrollViewer
         AutomationProperties.SetName(add, "Добавить аккаунт");
         add.Bind(IsEnabledProperty, new Binding("!AccountOperationBusy") { Source = _vm });
         _rows.Children.Add(add);
+        var deploy = new Button
+        {
+            Classes = { "profileRow", "workspaceRow" },
+            Content = "Развернуть свой сервер"
+        };
+        deploy.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this) is Window owner &&
+                await new SelfHostingWindow().ShowDialog<string?>(owner) is { } address)
+                _vm.RegisterOnDeployedServer(address);
+        };
+        deploy.Bind(IsEnabledProperty, new Binding("!AccountOperationBusy") { Source = _vm });
+        _rows.Children.Add(deploy);
     }
 
     void AddAccountRow(StoredAccount account, bool active, bool showServers)

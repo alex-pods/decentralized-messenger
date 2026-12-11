@@ -14,6 +14,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Include="../tools/deploy/deploy.py;../tools/deploy/remote.py" Link="SelfHosting/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../backend/Dockerfile;../backend/docker-entrypoint.sh" Link="SelfHosting/backend/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="../backend/Infrastructure/EntityIds.cs" Link="EntityIds.cs" />
     <Compile Include="../backend/Infrastructure/ServerIdentityProof.cs" Link="ServerIdentityProof.cs" />
     <Compile Include="../backend/Infrastructure/SecretChatWire.cs" Link="SecretChatWire.cs" />

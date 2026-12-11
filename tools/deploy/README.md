@@ -24,6 +24,19 @@ Swagger в текущем бэкенде отсутствует; готовно�
 
 ## Развёртывание выбранной ветки по SSH
 
+В Desktop откройте «Аккаунты» → «Развернуть свой сервер». Укажите SSH-адрес,
+имя инстанса, порт Docker и адрес API. После проверки SSH и Docker можно
+развернуть ветку `dev`. Когда Desktop подтвердит ключ нового бэкенда по
+указанному адресу, откроется регистрация аккаунта.
+
+На компьютере нужны Python 3.10+, Git, .NET SDK 8+ и OpenSSH. Для пароля SSH
+или приватного ключа с парольной фразой установите Paramiko
+(`python -m pip install paramiko`) и укажите явный `user@host`. Вариант
+«SSH config / агент» использует стандартную конфигурацию OpenSSH. Ключ SSH-сервера
+должен быть предварительно проверен и добавлен в `known_hosts`.
+Контейнер слушает только loopback сервера. Настройте TLS-прокси на указанный
+порт с сохранением пути API и передачей WebSocket Upgrade.
+
 ```sh
 python tools/deploy/deploy.py --host root@your-server --key ~/.ssh/backend_key deploy --repo https://github.com/alex-pods/decentralized-messenger.git --branch dev --name my-dev --port 18090 --accept-build
 ```

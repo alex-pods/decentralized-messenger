@@ -2,6 +2,7 @@
 """Deploy a selected Messenger branch in Docker over OpenSSH."""
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -50,13 +51,44 @@ class SSH:
         if args.ssh_port is not None and not 1 <= args.ssh_port <= 65535:
             raise ValueError('Invalid SSH port')
         self.host, self.sudo = args.host, args.sudo
+        self.client = None
         self.options = ['-o', 'BatchMode=' + ('no' if args.ask_password else 'yes'),
                         '-o', 'ConnectTimeout=15', '-o', 'StrictHostKeyChecking=yes']
         self.port = args.ssh_port
+        self.key = None
         if args.key:
             key = Path(args.key).expanduser().resolve(strict=True)
             if not key.is_file(): raise ValueError('SSH key must be a file')
+            self.key = key
             self.options += ['-i', str(key), '-o', 'IdentitiesOnly=yes']
+        if getattr(args, 'secret_stdin', None):
+            credentials = json.loads(sys.stdin.readline())
+            if not isinstance(credentials, dict) or not isinstance(credentials.get('secret'), str):
+                raise ValueError('Missing SSH credential on stdin')
+            self.connect_with_secret(args.secret_stdin, credentials['secret'])
+
+    def connect_with_secret(self, mode, secret):
+        try:
+            import paramiko
+        except ImportError as error:
+            raise ValueError('Password and encrypted key modes require Python Paramiko (python -m pip install paramiko)') from error
+        user, separator, host = self.host.partition('@')
+        if not separator or not secret or (mode == 'passphrase' and self.key is None):
+            raise ValueError('Explicit user@host and credentials are required')
+        if mode == 'password' and self.key is not None:
+            raise ValueError('Select either password or key authentication')
+        client = paramiko.SSHClient()
+        client.load_system_host_keys()
+        try:
+            client.connect(host, port=self.port or 22, username=user,
+                           password=secret if mode == 'password' else None,
+                           passphrase=secret if mode == 'passphrase' else None,
+                           key_filename=str(self.key) if self.key else None,
+                           look_for_keys=False, allow_agent=False, timeout=15, auth_timeout=15, banner_timeout=15)
+        except (paramiko.SSHException, OSError) as error:
+            client.close()
+            raise ValueError(f'SSH authentication or host verification failed: {error}') from error
+        self.client = client
 
     def call(self, request):
         source = Path(__file__).with_name('remote.py').read_text(encoding='utf-8')
@@ -68,6 +100,18 @@ class SSH:
         payload = base64.b64encode(zlib.compress(source.encode('utf-8'))).decode('ascii')
         bootstrap = "import base64,zlib;exec(compile(zlib.decompress(base64.b64decode('" + payload + "')),'<messenger-deploy>','exec'))"
         command = ('sudo -n ' if self.sudo else '') + 'python3 -c ' + shlex.quote(bootstrap)
+        if self.client:
+            stdin, stdout, stderr = self.client.exec_command(command, timeout=300)
+            stdin.write(json.dumps(request))
+            stdin.channel.shutdown_write()
+            with ThreadPoolExecutor(max_workers=1) as drain:
+                errors = drain.submit(stderr.read)
+                output = stdout.read()
+                error = errors.result()
+            if error: print(error.decode('utf-8', errors='replace'), file=sys.stderr)
+            if stdout.channel.recv_exit_status():
+                raise ValueError(f"SSH operation {request['action']} failed")
+            return json.loads(output)
         port = ['-p', str(self.port)] if self.port is not None else []
         result = subprocess.run(['ssh', *self.options, *port, self.host, command],
                                 input=json.dumps(request), text=True, encoding='utf-8',
@@ -80,6 +124,10 @@ class SSH:
         # target is an agent-generated path, never caller-controlled shell text.
         if not re.fullmatch(r'/tmp/messenger-deploy-[a-z0-9_]+/bundle.tar.gz', target):
             raise ValueError('Invalid upload path returned by server')
+        if self.client:
+            with self.client.open_sftp() as sftp:
+                sftp.put(str(path), target)
+            return
         port = ['-P', str(self.port)] if self.port is not None else []
         subprocess.run(['scp', *self.options, *port, str(path), self.host + ':' + target], check=True)
 
@@ -130,8 +178,10 @@ def build(args, root, runtime):
                 info.uid = info.gid = 0
                 info.uname = info.gname = ''
                 with path.open('rb') as stream: bundle.addfile(info, stream)
-        bundle.add(Path(__file__).resolve().parents[2] / 'backend/Dockerfile', arcname='Dockerfile')
-        bundle.add(Path(__file__).resolve().parents[2] / 'backend/docker-entrypoint.sh', arcname='docker-entrypoint.sh')
+        bundled = Path(__file__).resolve().parent / 'backend'
+        templates = bundled if bundled.is_dir() else Path(__file__).resolve().parents[2] / 'backend'
+        bundle.add(templates / 'Dockerfile', arcname='Dockerfile')
+        bundle.add(templates / 'docker-entrypoint.sh', arcname='docker-entrypoint.sh')
     return archive, revision
 
 
@@ -142,6 +192,8 @@ def main():
     parser.add_argument('--key', help='Private key path; otherwise use SSH config/agent')
     parser.add_argument('--ask-password', action='store_true', help='Allow native OpenSSH password/passphrase prompts; requires a terminal')
     parser.add_argument('--sudo', action='store_true', help='Use passwordless sudo remotely')
+    parser.add_argument('--secret-stdin', choices=['password', 'passphrase'], help='Read one JSON credential line from stdin')
+    parser.add_argument('--desktop-json', action='store_true', help='Emit the result as a single marked JSON line')
     commands = parser.add_subparsers(dest='command', required=True)
     branches = commands.add_parser('branches', help='List branches without deploying')
     branches.add_argument('--repo', type=repository, default=DEFAULT_REPO)
@@ -153,6 +205,7 @@ def main():
     migrate.add_argument('--apply', action='store_true', help='Apply only if schema/migrations match and target is empty; otherwise just report')
     migrate.add_argument('--source-stopped', action='store_true', help='Declare source writer is stopped; required for --apply')
     deploy = commands.add_parser('deploy')
+    deploy.add_argument('--check-only', action='store_true', help='Validate SSH, Docker and deployment parameters without deploying')
     deploy.add_argument('--repo', type=repository, default=DEFAULT_REPO)
     deploy.add_argument('--branch', type=branch_name, required=True)
     deploy.add_argument('--name', help='Instance name; defaults to repository + branch hash')
@@ -183,7 +236,7 @@ def main():
     if args.command != 'deploy':
         print(json.dumps(ssh.call({'action': args.command, 'name': args.name, 'purge_data': getattr(args, 'purge_data', False)}), ensure_ascii=False, indent=2))
         return
-    if not args.accept_build: raise ValueError('Review the selected branch and pass --accept-build; building executes its code locally')
+    if not args.check_only and not args.accept_build: raise ValueError('Review the selected branch and pass --accept-build; building executes its code locally')
     if not 1 <= args.secret_retention_days <= 365:
         parser.error('--secret-retention-days must be between 1 and 365')
     if args.profile != 'current' and (args.secret_chats or args.secret_retention_days != 30):
@@ -194,6 +247,14 @@ def main():
                'antiflood': args.antiflood, 'asset_source': args.asset_source,
                'secret_chats': args.secret_chats, 'secret_retention_days': args.secret_retention_days}
     info = ssh.call(request)
+    def report(result):
+        if args.desktop_json:
+            print('MESSENGER_DEPLOY_RESULT ' + json.dumps(result, ensure_ascii=True))
+        else:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+    if args.check_only:
+        report(info)
+        return
     with tempfile.TemporaryDirectory(prefix='messenger-deploy-') as directory:
         archive, revision = build(args, Path(directory), info['runtime'])
         upload = ssh.call({'action': 'prepare', 'name': name})['upload']
@@ -204,7 +265,7 @@ def main():
                 for block in iter(lambda: stream.read(1024 * 1024), b''): digest.update(block)
             request.update(action='deploy', upload=upload, revision=revision,
                            sha256=digest.hexdigest())
-            print(json.dumps(ssh.call(request), ensure_ascii=False, indent=2))
+            report(ssh.call(request))
         finally:
             ssh.call({'action': 'discard', 'name': name, 'upload': upload})
 

@@ -148,6 +148,19 @@ public partial class ShellView
                 catch { if (_vm != null) _vm.Error = "Не удалось скопировать текст"; }
             };
             menu.Items.Add(copy);
+            if (!string.IsNullOrWhiteSpace(message.Text))
+            {
+                var translate = new MenuItem { Header = "Перевести", Icon = MenuIcon("IcLanguages") };
+                translate.Click += async (_, _) =>
+                {
+                    if (_vm != vm || message.IsDeleted || (message.IsNotStored && !message.IsRelayed) ||
+                        string.IsNullOrWhiteSpace(message.Text) ||
+                        TopLevel.GetTopLevel(this) is not Window owner) return;
+                    menu.Close();
+                    await Dialogs.MessageTranslationWindow.ShowAsync(owner, message.Text);
+                };
+                menu.Items.Add(translate);
+            }
         }
         AddAttachmentActions(menu, message);
         if (_vm.CanForward) menu.Items.Add(ActionItem("Переслать", "IcForward", _vm.ShowForwardCommand));

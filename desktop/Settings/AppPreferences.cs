@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MessengerDesktop.Translation;
 
 namespace MessengerDesktop.Settings;
 
@@ -26,6 +27,7 @@ public sealed record UserPreferences
     public SendMode SendMode { get; init; } = SendMode.CtrlEnter;
     public DoubleClickAction DoubleClick { get; init; } = DoubleClickAction.None;
     public string DoubleClickReaction { get; init; } = ReactionCatalog.Main[0];
+    public string TranslationTargetLanguage { get; init; } = TranslationLanguages.DefaultTarget;
 }
 
 public static class AppPreferences
@@ -88,7 +90,8 @@ public static class AppPreferences
         {
             SendMode = Enum.IsDefined(value.SendMode) ? value.SendMode : SendMode.CtrlEnter,
             DoubleClick = Enum.IsDefined(value.DoubleClick) ? value.DoubleClick : DoubleClickAction.None,
-            DoubleClickReaction = known.Contains(value.DoubleClickReaction) ? value.DoubleClickReaction : ReactionCatalog.Main[0]
+            DoubleClickReaction = known.Contains(value.DoubleClickReaction) ? value.DoubleClickReaction : ReactionCatalog.Main[0],
+            TranslationTargetLanguage = TranslationLanguages.Find(value.TranslationTargetLanguage)?.Code ?? TranslationLanguages.DefaultTarget
         };
     }
 }

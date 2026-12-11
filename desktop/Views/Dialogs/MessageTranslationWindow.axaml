@@ -1,0 +1,39 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:MessengerDesktop" x:Class="MessengerDesktop.Views.Dialogs.MessageTranslationWindow"
+        Title="Перевод сообщения" SizeToContent="Height" CanResize="False" SystemDecorations="BorderOnly"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource RaisedBrush}">
+  <StackPanel Margin="20" Spacing="12">
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBlock Text="Перевод сообщения" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      <local:DismissButton x:Name="Dismiss" Grid.Column="1"/>
+    </Grid>
+    <Grid ColumnDefinitions="*,10,*">
+      <StackPanel Spacing="5">
+        <TextBlock Text="Язык оригинала" Classes="caption"/>
+        <ComboBox x:Name="SourceLanguage" HorizontalAlignment="Stretch" PlaceholderText="Выберите язык"
+                  AutomationProperties.Name="Язык оригинала"/>
+      </StackPanel>
+      <StackPanel Grid.Column="2" Spacing="5">
+        <TextBlock Text="Перевести на" Classes="caption"/>
+        <ComboBox x:Name="TargetLanguage" HorizontalAlignment="Stretch" AutomationProperties.Name="Язык перевода"/>
+      </StackPanel>
+    </Grid>
+    <TextBlock Text="Перевод выполняется на устройстве. Текст сообщения не отправляется сторонним сервисам."
+               TextWrapping="Wrap" Classes="caption"/>
+    <TextBlock x:Name="Status" IsVisible="False" TextWrapping="Wrap" Classes="caption"/>
+    <TextBlock x:Name="DownloadDetails" IsVisible="False" TextWrapping="Wrap"/>
+    <StackPanel x:Name="DownloadProgress" IsVisible="False" Spacing="5">
+      <ProgressBar x:Name="DownloadBar" Minimum="0" Maximum="100" IsIndeterminate="True"
+                   AutomationProperties.Name="Загрузка моделей перевода"/>
+      <TextBlock x:Name="DownloadedBytes" Classes="caption" TextWrapping="Wrap"/>
+    </StackPanel>
+    <ScrollViewer x:Name="ResultScroll" IsVisible="False" Classes="dialogScroll" HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollBarVisibility="Auto" AllowAutoHide="False" MaxHeight="240">
+      <SelectableTextBlock x:Name="Result" TextWrapping="Wrap" AutomationProperties.Name="Переведённое сообщение"/>
+    </ScrollViewer>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CopyResult" Classes="secondaryAction" Content="Копировать" IsVisible="False"/>
+      <Button x:Name="RunTranslation" Classes="primary" Content="Перевести" IsEnabled="False"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

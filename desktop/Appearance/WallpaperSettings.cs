@@ -13,6 +13,7 @@ public sealed record WallpaperSettings(string Kind = "none", string? ImageId = n
     internal static string DirectoryPath { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "messenger-desktop", "wallpapers");
     static string SettingsPath => Path.Combine(DirectoryPath, "wallpaper.json");
+    internal static AppDatabase Database => AppDatabase.ForFile(DirectoryPath);
     public static readonly (string Id, string Label)[] Presets =
         [("none", "Без фона"), ("topography", "Рельеф"), ("endless-clouds", "Волны"), ("jupiter", "Орбиты")];
     internal const int MaxBytes = 20 * 1024 * 1024;
@@ -23,7 +24,7 @@ public sealed record WallpaperSettings(string Kind = "none", string? ImageId = n
     internal static WallpaperSettings Normalize(WallpaperSettings value)
     {
         if (!double.IsFinite(value.Blur) || value.Blur < 0 || value.Blur > 20) value = value with { Blur = 0 };
-        if (value.Kind == "custom") return value.ImagePath is { } path && File.Exists(path) ? value : new();
+        if (value.Kind == "custom") return value.ImagePath is { } path && Database.Exists(path) ? value : new();
         return Presets.Any(p => p.Id == value.Kind) ? value with { ImageId = null } : new();
     }
 
@@ -33,21 +34,56 @@ public sealed record WallpaperSettings(string Kind = "none", string? ImageId = n
         Changed?.Invoke();
     }
 
-    public static void Restore() => Apply(Read());
+    public static void Restore()
+    {
+        Apply(Read());
+        if (!Directory.Exists(DirectoryPath)) return;
+        try
+        {
+            foreach (var path in Directory.EnumerateFiles(DirectoryPath, "*.png"))
+            {
+                if (!ValidId(Path.GetFileNameWithoutExtension(path))) continue;
+                try
+                {
+                    CryptographicOperations.ZeroMemory(ReadImage(path));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or CryptographicException) { }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
 
     internal static WallpaperSettings Read()
     {
-        try { return Normalize(JsonSerializer.Deserialize<WallpaperSettings>(File.ReadAllText(SettingsPath)) ?? new()); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return new(); }
+        try { return ReadSaved(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or CryptographicException) { return new(); }
     }
 
-    internal static void Save(WallpaperSettings? value = null)
+    static WallpaperSettings ReadSaved()
     {
-        Directory.CreateDirectory(DirectoryPath);
-        var temporary = SettingsPath + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(Normalize(value ?? Current)));
-        File.Move(temporary, SettingsPath, true);
+        try { return Normalize(Database.ReadJson<WallpaperSettings>(SettingsPath)); }
+        catch (FileNotFoundException) { return new(); }
+        catch (DirectoryNotFoundException) { return new(); }
     }
+
+    internal static void Save(WallpaperSettings? value = null) =>
+        Database.WriteJson(SettingsPath, Normalize(value ?? Current));
+
+    internal static void SaveAppearance()
+    {
+        using var gate = LocalEncryptedFile.Lock(Database.DatabasePath);
+        var selected = Normalize(Current);
+        if (Current.Kind == "custom" && selected.ImagePath == null)
+            throw new InvalidDataException("Выбранное изображение больше недоступно.");
+        if (selected.ImagePath is { } path && File.Exists(path)) CryptographicOperations.ZeroMemory(ReadImage(path));
+        Database.Write((ThemeSettings.FilePath, JsonSerializer.SerializeToUtf8Bytes(ThemeSettings.Current)),
+            (SettingsPath, JsonSerializer.SerializeToUtf8Bytes(selected)));
+    }
+
+    internal static byte[] ReadImage(string path) => Database.ReadBytes(path, () => LocalEncryptedFile.ReadBytes(path, bytes =>
+        bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) &&
+        string.Equals(Path.GetFileNameWithoutExtension(path), Convert.ToHexString(SHA256.HashData(bytes)),
+            StringComparison.OrdinalIgnoreCase), MaxBytes, sealLegacy: false), MaxBytes);
 
     internal static async Task<WallpaperSettings> Import(Stream source, CancellationToken cancellation = default)
     {
@@ -99,14 +135,9 @@ public sealed record WallpaperSettings(string Kind = "none", string? ImageId = n
         using var encoded = output.Encode(SKEncodedImageFormat.Png, 100);
         var normalized = encoded.ToArray();
         var id = Convert.ToHexString(SHA256.HashData(normalized)).ToLowerInvariant();
-        Directory.CreateDirectory(DirectoryPath);
         var path = Path.Combine(DirectoryPath, id + ".png");
-        if (!File.Exists(path))
-        {
-            var temporary = path + ".tmp";
-            File.WriteAllBytes(temporary, normalized);
-            File.Move(temporary, path, true);
-        }
+        try { Database.Write((path, normalized)); }
+        finally { CryptographicOperations.ZeroMemory(normalized); }
         return new("custom", id);
     }
 
@@ -115,14 +146,17 @@ public sealed record WallpaperSettings(string Kind = "none", string? ImageId = n
         // Only files produced by this importer, never original user files or arbitrary paths.
         try
         {
+            using var gate = LocalEncryptedFile.Lock(Database.DatabasePath);
+            var saved = ReadSaved().ImageId;
+            Database.PruneWallpapers(DirectoryPath, Current.ImageId, saved);
             if (!Directory.Exists(DirectoryPath)) return;
-            var saved = Read().ImageId;
             foreach (var path in Directory.EnumerateFiles(DirectoryPath, "*.png"))
             {
                 var id = Path.GetFileNameWithoutExtension(path);
                 if (ValidId(id) && id != Current.ImageId && id != saved) File.Delete(path);
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* Retry on the next apply. */ }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or CryptographicException)
+        { /* Retry on the next apply. */ }
     }
 }

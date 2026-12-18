@@ -14,18 +14,23 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Include="../tools/deploy/deploy.py;../tools/deploy/remote.py" Link="SelfHosting/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../backend/Dockerfile;../backend/docker-entrypoint.sh" Link="SelfHosting/backend/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="../backend/Infrastructure/EntityIds.cs" Link="EntityIds.cs" />
     <Compile Include="../backend/Infrastructure/ServerIdentityProof.cs" Link="ServerIdentityProof.cs" />
     <Compile Include="../backend/Infrastructure/SecretChatWire.cs" Link="SecretChatWire.cs" />
     <InternalsVisibleTo Include="AntispamChecks" />
     <InternalsVisibleTo Include="ServerIdentityChecks" />
     <InternalsVisibleTo Include="DesktopHistoryChecks" />
+    <InternalsVisibleTo Include="AttachmentViewerChecks" />
+    <InternalsVisibleTo Include="SearchChecks" />
     <Content Include="Antispam\LICENSE-three.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Antispam\NOTICE-media.txt" CopyToOutputDirectory="PreserveNewest" />
     <AvaloniaResource Include="Assets\Wallpapers\*.svg" />
     <Content Include="Assets\Wallpapers\NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\LUCIDE-LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <AvaloniaResource Include="Assets\Twemoji\*.png" />
+    <AvaloniaResource Include="Assets\Media\*.png" />
     <Content Include="Assets\Twemoji\LICENSE-GRAPHICS" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Twemoji\NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

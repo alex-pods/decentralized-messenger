@@ -53,8 +53,18 @@ static async Task CheckCredentials()
     var imported = new SessionStore.Saved { Server = "https://unpinned.invalid/messenger", Token = "test-token" };
     await Rejected(() => Task.FromResult(SessionStore.ConnectSaved(imported, "https://unknown.invalid/messenger")));
 
-    var trustFile = ServerTrustStore.TestFilePath!;
+    var trustFile = AppDatabase.ForFile(ServerTrustStore.TestFilePath!).DatabasePath;
     var savedPins = File.ReadAllBytes(trustFile);
+    var trustKey = trustFile + ".key";
+    File.Move(trustKey, trustKey + ".backup");
+    try
+    {
+        var missingKey = new ApiFixture();
+        using var blocked = new MessengerClient(address, "test-token", missingKey);
+        await Rejected(() => blocked.GetMe());
+        Expect(missingKey.Credentials == 0, "A missing trust-store encryption key released credentials");
+    }
+    finally { File.Move(trustKey + ".backup", trustKey); }
     File.WriteAllText(trustFile, "{broken");
     var corruptStore = new ApiFixture();
     using var untrusted = new MessengerClient("https://corrupt-store.invalid/messenger", "test-token", corruptStore);
@@ -172,7 +182,7 @@ static async Task<BackendProcess> Start(int port, string state, string encryptio
                 using var health = await http.GetAsync(Address(port) + "/health", timeout.Token);
                 if (health.IsSuccessStatusCode) return backend;
             }
-            catch (HttpRequestException) when (!timeout.IsCancellationRequested) { }
+            catch (Exception ex) when (!timeout.IsCancellationRequested && ex is HttpRequestException or TaskCanceledException) { }
             await Task.Delay(80, timeout.Token);
         }
         throw new Exception($"Test backend exited with {process.ExitCode}");

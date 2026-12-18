@@ -12,6 +12,19 @@ public static class MessageMapper
         _ => m.Text ?? ""
     };
 
+    public static string PreviewBody(MessageDto message)
+    {
+        var body = Body(message);
+        var file = message.Attachments?.FirstOrDefault(a => string.Equals(body.Trim(), a.FileName, StringComparison.OrdinalIgnoreCase));
+        if (file == null) return body;
+        return file.IsImage ? "Изображение" : Attachments.Viewer.AttachmentPresentation.Kind(file) switch
+        {
+            Attachments.Viewer.AttachmentKind.Video => "Видео",
+            Attachments.Viewer.AttachmentKind.Audio => "Аудио",
+            _ => "Файл"
+        };
+    }
+
     public static string FormatTime(string? iso)
     {
         if (DateTime.TryParse(iso, null, System.Globalization.DateTimeStyles.AdjustToUniversal, out var t))
@@ -62,7 +75,7 @@ public static class MessageMapper
             Time = c.LastMessage is null ? "" : FormatTime(c.LastMessage.SentAt)
         };
         if (c.LastMessage is { } last)
-            chat.SetPreview(PreviewAuthor(last.SenderId, myId, nameOf), Body(last));
+            chat.SetPreview(PreviewAuthor(last.SenderId, myId, nameOf), PreviewBody(last));
         return chat;
     }
 
@@ -92,8 +105,9 @@ public static class MessageMapper
             IsNotStored = m.ContentState is "not_stored" or "relayed",
             IsRelayed = m.ContentState == "relayed"
         };
-        item.Images = m.ContentState is "deleted" or "not_stored" or "relayed" ? [] :
-            m.Attachments?.Where(a => a.IsImage).DistinctBy(a => a.Id).ToArray() ?? [];
+        item.Attachments = m.ContentState is "deleted" or "not_stored" or "relayed" ? [] :
+            m.Attachments?.DistinctBy(a => a.Id).ToArray() ?? [];
+        item.Images = item.Attachments.Where(a => a.IsImage).ToArray();
         item.SetReactions(ReactionMap(m.Reactions));
         return item;
     }

@@ -1,0 +1,5 @@
+Embedding model: intfloat/multilingual-e5-small (MIT, as specified by the model publisher).
+Source: https://huggingface.co/intfloat/multilingual-e5-small
+Pinned revision: 614241f622f53c4eeff9890bdc4f31cfecc418b3
+Weights: onnx/model_qint8_avx512_vnni.onnx; downloaded to the model cache, not vendored in this repository.
+Inference dependencies retain their own licenses distributed in the installed Python packages.

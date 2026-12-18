@@ -105,12 +105,12 @@ internal sealed class SecretChatClient : IDisposable
         var drafts = new Dictionary<string, SecretInvite>(_vault.State.Invitations);
         if (!drafts.TryGetValue(peer.Id, out var request))
         {
-            request = new(EntityIds.NewChat(), peer.Id);
+            request = new(EntityIds.NewChat(), peer.Id, SecretChatWire.Pq1Suite);
             drafts.Add(peer.Id, request);
             _vault.Save(_vault.State with { Invitations = drafts });
         }
         var room = await Required<SecretRoom>("invite", request, ct);
-        if (room.Id != request.ChatId || room.Initiator.Id != DeviceId || room.Recipient != peer)
+        if (room.Id != request.ChatId || room.Initiator.Id != DeviceId || room.Recipient != peer || room.Suite != request.Suite)
             throw new CryptographicException("Устройство собеседника изменилось.");
         var saved = SaveRemote(room);
         var withoutDraft = new Dictionary<string, SecretInvite>(_vault.State.Invitations);
@@ -127,12 +127,24 @@ internal sealed class SecretChatClient : IDisposable
         {
             if (_vault.State.Rooms.Values.Count(room => room.Acceptance != null && room.Session == null) >= 30)
                 throw new InvalidOperationException("Слишком много приглашений ожидают завершения.");
-            var created = _crypto.Call<CryptoPrekey>(new
+            if (local.Remote.Suite == SecretChatWire.Pq1Suite)
             {
-                op = "prekey", account = _vault.State.Account, context = SecretChatWire.PrekeyContext(_server, local.Remote)
-            });
-            acceptance = new(chatId, created.Prekey, created.Signature);
-            Save(local with { Acceptance = acceptance }, created.Account);
+                var created = _crypto.Call<CryptoPqPrekey>(new
+                {
+                    op = "pq_prekey", account = _vault.State.Account, context = SecretChatWire.PqContext(_server, local.Remote)
+                });
+                acceptance = new(chatId, created.PqKey, created.Signature);
+                Save(local with { Acceptance = acceptance, KemSecret = created.Secret }, created.Account);
+            }
+            else
+            {
+                var created = _crypto.Call<CryptoPrekey>(new
+                {
+                    op = "prekey", account = _vault.State.Account, context = SecretChatWire.PrekeyContext(_server, local.Remote)
+                });
+                acceptance = new(chatId, created.Prekey, created.Signature);
+                Save(local with { Acceptance = acceptance }, created.Account);
+            }
         }
         var result = await Required<SecretRoom>("accept", acceptance, ct);
         if (result.Id != chatId || result.Prekey != acceptance.Prekey || result.PrekeySignature != acceptance.Signature)
@@ -152,12 +164,24 @@ internal sealed class SecretChatClient : IDisposable
         {
             var messageId = EntityIds.NewMessage(room.Id);
             var payload = new SecretContent(room.Id, messageId, DeviceId, room.Recipient.Id, null);
-            var sealedMessage = _crypto.Call<CryptoMessage>(new
+            if (room.Suite == SecretChatWire.Pq1Suite)
             {
-                op = "start", account = _vault.State.Account, peer = room.Recipient.ExchangeKey,
-                prekey = room.Prekey, plaintext = Encode(payload)
-            });
-            local = local with { Session = sealedMessage.Session, Bootstrap = Packet(messageId, sealedMessage) };
+                var sealedMessage = _crypto.Call<CryptoPqMessage>(new
+                {
+                    op = "pq_start", context = SecretChatWire.PqContext(_server, room),
+                    peer_key = room.Prekey, plaintext = Encode(payload)
+                });
+                local = local with { Session = sealedMessage.Session, Bootstrap = new(messageId, 0, sealedMessage.Data) };
+            }
+            else
+            {
+                var sealedMessage = _crypto.Call<CryptoMessage>(new
+                {
+                    op = "start", account = _vault.State.Account, peer = room.Recipient.ExchangeKey,
+                    prekey = room.Prekey, plaintext = Encode(payload)
+                });
+                local = local with { Session = sealedMessage.Session, Bootstrap = Packet(messageId, sealedMessage) };
+            }
         }
         local = local with { VerifiedCode = code };
         Save(local);
@@ -178,8 +202,16 @@ internal sealed class SecretChatClient : IDisposable
             throw new InvalidOperationException("Сообщение должно содержать от 1 до 2000 байт текста.");
         var messageId = EntityIds.NewMessage(room.Id);
         var payload = new SecretContent(room.Id, messageId, DeviceId, room.Peer(DeviceId).Id, text);
-        var encrypted = _crypto.Call<CryptoMessage>(new { op = "encrypt", session = local.Session, plaintext = Encode(payload) });
-        Save(local with { Session = encrypted.Session, Pending = new(Packet(messageId, encrypted), text) });
+        if (room.Suite == SecretChatWire.Pq1Suite)
+        {
+            var encrypted = _crypto.Call<CryptoPqMessage>(new { op = "pq_encrypt", session = local.Session, plaintext = Encode(payload) });
+            Save(local with { Session = encrypted.Session, Pending = new(new(messageId, 1, encrypted.Data), text) });
+        }
+        else
+        {
+            var encrypted = _crypto.Call<CryptoMessage>(new { op = "encrypt", session = local.Session, plaintext = Encode(payload) });
+            Save(local with { Session = encrypted.Session, Pending = new(Packet(messageId, encrypted), text) });
+        }
         return Task.FromResult(true);
     }, ct);
 
@@ -221,21 +253,40 @@ internal sealed class SecretChatClient : IDisposable
                     if (row.SenderDeviceId != peer.Id || !EntityIds.IsMessageInChat(row.Id, chatId) ||
                         row.Kind is not (0 or 1) || row.Ciphertext is not { Length: > 0 and <= SecretChatWire.CiphertextLimit })
                         throw new CryptographicException("Некорректный конверт.");
-                    var opened = _crypto.Call<CryptoReceived>(new
-                    {
-                        op = "open", account, session = local.Session,
-                        peer = peer.ExchangeKey, prekey = local.Remote.Prekey,
-                        kind = row.Kind, data = row.Ciphertext
-                    });
-                    var payload = JsonSerializer.Deserialize<SecretContent>(opened.Plaintext, SecretChatWire.Json);
                     var bootstrap = local.Session == null && !IsOwner(local.Remote);
+                    string plaintext, nextSession, nextAccount = account;
+                    if (local.Remote.Suite == SecretChatWire.Pq1Suite)
+                    {
+                        var opened = _crypto.Call<CryptoPqReceived>(new
+                        {
+                            op = "pq_open", context = SecretChatWire.PqContext(_server, local.Remote),
+                            secret = local.Session == null ? local.KemSecret : null,
+                            session = local.Session, kind = (int)row.Kind, data = row.Ciphertext
+                        });
+                        (plaintext, nextSession) = (opened.Plaintext, opened.Session);
+                    }
+                    else
+                    {
+                        var opened = _crypto.Call<CryptoReceived>(new
+                        {
+                            op = "open", account, session = local.Session,
+                            peer = peer.ExchangeKey, prekey = local.Remote.Prekey,
+                            kind = row.Kind, data = row.Ciphertext
+                        });
+                        (plaintext, nextSession, nextAccount) = (opened.Plaintext, opened.Session, opened.Account);
+                    }
+                    var payload = JsonSerializer.Deserialize<SecretContent>(plaintext, SecretChatWire.Json);
                     if (payload == null || payload.ChatId != chatId || payload.Id != row.Id || payload.From != peer.Id ||
                         payload.To != DeviceId || (payload.Text == null) != bootstrap ||
                         (payload.Text != null && (string.IsNullOrWhiteSpace(payload.Text) ||
                             Encoding.UTF8.GetByteCount(payload.Text) > TextLimit)))
                         throw new CryptographicException("Конверт не соответствует переписке.");
-                    local = local with { Session = opened.Session };
-                    account = opened.Account;
+                    local = local with
+                    {
+                        Session = nextSession,
+                        KemSecret = local.Session == null ? null : local.KemSecret
+                    };
+                    account = nextAccount;
                     if (payload.Text is { } text)
                         local = AddLine(local, new(row.Id, row.Sequence, text, false, row.SentAt));
                 }
@@ -265,6 +316,7 @@ internal sealed class SecretChatClient : IDisposable
     {
         if (!ValidDevice(room.Initiator) || !ValidDevice(room.Recipient) ||
             room.Initiator.UserId == room.Recipient.UserId || room.Initiator.Id == room.Recipient.Id ||
+            !SecretChatWire.IsSuite(room.Suite) ||
             !room.Accepted && (room.InitiatorConfirmed || room.RecipientConfirmed))
             throw NewKeys();
         var mine = room.Initiator.Id == DeviceId ? room.Initiator : room.Recipient;
@@ -272,6 +324,7 @@ internal sealed class SecretChatClient : IDisposable
         if (!EntityIds.IsChat(room.Id) || mine.Id != DeviceId || mine.UserId != _user ||
             mine.SigningKey != state.SigningKey || mine.ExchangeKey != state.ExchangeKey ||
             (previous != null && (previous.Initiator != room.Initiator || previous.Recipient != room.Recipient ||
+                                  previous.Suite != room.Suite ||
                                   previous.InitiatorConfirmed && !room.InitiatorConfirmed ||
                                   previous.RecipientConfirmed && !room.RecipientConfirmed ||
                                   previous.Accepted && (previous.Prekey != room.Prekey || previous.PrekeySignature != room.PrekeySignature))))
@@ -282,12 +335,17 @@ internal sealed class SecretChatClient : IDisposable
     static bool ValidDevice(SecretDevice device) => device != null && SecretChatWire.IsHex(device.Id, 64) &&
         EntityIds.IsUser(device.UserId) && device.SigningKey?.Length == 43 && device.ExchangeKey?.Length == 43;
 
-    void VerifyPrekey(SecretRoom room) =>
+    void VerifyPrekey(SecretRoom room)
+    {
+        var context = room.Suite == SecretChatWire.Pq1Suite
+            ? SecretChatWire.PqContext(_server, room)
+            : SecretChatWire.PrekeyContext(_server, room);
         _crypto.Call<object>(new
         {
             op = "verify", key = room.Recipient.SigningKey, signature = room.PrekeySignature,
-            data = $"{SecretChatWire.PrekeyContext(_server, room)}\n{room.Prekey}"
+            data = $"{context}\n{room.Prekey}"
         });
+    }
 
     void Save(SecretLocalRoom room, string? account = null)
     {

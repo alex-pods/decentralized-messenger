@@ -140,7 +140,10 @@ public partial class ShellViewModel : ObservableObject
     {
         if (value is not ("direct" or "group")) CancelPeopleSearch();
         if (value != "images") ClearImagePreviews();
+        if (value != "media") MediaViewer = null;
         if (value != ImageComposerOverlay) CloseImageComposer();
+        if (value != AttachmentComposerOverlay) CloseAttachmentComposer();
+        if (value != MessageSearchOverlay) CancelMessageSearch();
         ForwardSource = value == "forward" && CanForward ? SelectedMessage : null;
     }
 
@@ -163,14 +166,17 @@ public partial class ShellViewModel : ObservableObject
     public string ChatTitle => SelectedChat?.Title ?? "";
     public bool OverlayOpen => Overlay.Length > 0;
     public bool IsOpeningDirectChat => Overlay == "direct";
-    public bool HasDedicatedOverlayLayout => Overlay is "forward" or ImageComposerOverlay;
+    public bool HasDedicatedOverlayLayout => Overlay is "forward" or "media" or ImageComposerOverlay or AttachmentComposerOverlay or MessageSearchOverlay;
     public string OverlayTitle => Overlay switch
     {
         "direct" => "Новый личный чат",
         "group" => "Новая группа",
         "forward" => "Переслать сообщение",
         "images" => "Картинки в сообщении",
+        "media" => MediaViewer != null && Attachments.Viewer.AttachmentPresentation.Kind(MediaViewer.Attachment) == Attachments.Viewer.AttachmentKind.Video ? "Видео" : "Аудио",
         ImageComposerOverlay => "Прикрепить фото",
+        AttachmentComposerOverlay => "Прикрепить вложения",
+        MessageSearchOverlay => "Поиск в чате",
         _ => ""
     };
     public bool HasMessageActions => SelectedMessage != null;
@@ -258,12 +264,17 @@ public partial class ShellViewModel : ObservableObject
     {
         if (_closed) return;
         _closed = true;
+        CancelMessageSearch();
         _secretUpdates?.Cancel();
         CancelPeopleSearch();
         ClearImagePreviews();
+        MediaViewer = null;
         CancelHistoryLoad();
         _live.SessionRevoked -= _sessionRevokedHandler;
         CloseImageComposer();
+        CloseAttachmentComposer();
+        foreach (var composer in _pendingAttachmentSends.Values) composer.Clear();
+        _pendingAttachmentSends.Clear();
         foreach (var composer in _pendingImageSends.Values) composer.Dispose();
         _pendingImageSends.Clear();
         _live.Dispose();

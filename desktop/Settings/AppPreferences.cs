@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MessengerDesktop.Translation;
@@ -54,10 +55,10 @@ public static class AppPreferences
         {
             Current = new();
             SaveError = null;
-            if (File.Exists(FilePath))
-                Current = Normalize(JsonSerializer.Deserialize<UserPreferences>(File.ReadAllText(FilePath), Json) ?? new());
+            var db = AppDatabase.ForFile(FilePath);
+            if (db.Exists(FilePath)) Current = Normalize(db.ReadJson<UserPreferences>(FilePath, Json));
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or NotSupportedException or CryptographicException)
         {
             Current = new();
         }
@@ -66,21 +67,12 @@ public static class AppPreferences
     public static void Update(Func<UserPreferences, UserPreferences> change)
     {
         Current = Normalize(change(Current));
-        try { Save(); SaveError = null; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        try { AppDatabase.ForFile(FilePath).WriteJson(FilePath, Current, Json); SaveError = null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
         {
             SaveError = "Не удалось сохранить настройки на устройстве. Изменения действуют до закрытия приложения.";
         }
         Changed?.Invoke();
-    }
-
-    static void Save()
-    {
-        var path = FilePath;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temporary = path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(Current, Json));
-        File.Move(temporary, path, true);
     }
 
     static UserPreferences Normalize(UserPreferences value)

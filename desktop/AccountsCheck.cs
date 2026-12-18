@@ -27,15 +27,23 @@ public static class AccountsCheck
                 return Task.FromResult((new ProfileDto { Id = Id(1), Tag = "first", DisplayName = "Первый" }, (string?)null, "https://example.com/messenger"));
             }).GetAwaiter().GetResult();
             var first = AccountStore.Load();
+            var databasePath = AppDatabase.ForFile(AccountStore.FilePath).DatabasePath;
             Require(migrated && !File.Exists(legacyPath), "Legacy session was not removed after successful migration");
             Require(first.Accounts.Count == 1 && first.ActiveAccount == AccountIdentity.Create("https://example.com/messenger", Id(1)),
                 "Legacy session was not imported as the active account");
             Require(first.Accounts[0].Token == "legacy-token" && first.Accounts[0].DisplayName == "Первый",
                 "Migrated account metadata or token was lost");
-            Require(!File.ReadAllText(AccountStore.FilePath).Contains("legacy-token", StringComparison.Ordinal),
+            Require(!File.Exists(AccountStore.FilePath) && File.ReadAllBytes(databasePath).AsSpan().IndexOf("legacy-token"u8) < 0,
                 "The migrated session token was written in clear text");
-            Require(!File.ReadAllText(AccountStore.FilePath).Contains("\"Warning\"", StringComparison.Ordinal),
-                "Transient account warnings changed the accounts.json format");
+            // Recreate the encrypted accounts.json format shipped before app.db.
+            File.Delete(databasePath);
+            var oldAccountKey = new LocalHistoryKey(AccountStore.FilePath + ".key", "accounts");
+            File.WriteAllText(AccountStore.FilePath, JsonSerializer.Serialize(new
+            {
+                Version = 1, Encrypted = Convert.ToBase64String(oldAccountKey.Encrypt("records", first))
+            }));
+            Require(AccountStore.Load().Accounts.Single().Token == "legacy-token" && !File.Exists(AccountStore.FilePath),
+                "Encrypted account file did not migrate to SQLite");
             Require(!first.Accounts[0].ToString()!.Contains(first.Accounts[0].Token, StringComparison.Ordinal),
                 "StoredAccount.ToString exposed its token");
             Require(AccountManager.SessionRevokedMessage("@first") ==
@@ -79,7 +87,7 @@ public static class AccountsCheck
                     "Cancelling an account operation disposed its cancellation source too early");
             }
             if (!OperatingSystem.IsWindows())
-                Require(File.GetUnixFileMode(AccountStore.FilePath) == (UnixFileMode.UserRead | UnixFileMode.UserWrite),
+                Require(File.GetUnixFileMode(databasePath + ".key") == (UnixFileMode.UserRead | UnixFileMode.UserWrite),
                     "Account file permissions are not 0600");
 
             AccountStore.AddOrUpdate(new StoredAccount("https://EXAMPLE.COM/messenger/", Id(1), "first", "Обновлённый", "rotated-token"));
@@ -139,6 +147,7 @@ public static class AccountsCheck
                         id == 1 ? "" : $"token-{id}"))
                     .ToList()
             };
+            File.Delete(databasePath);
             File.WriteAllText(AccountStore.FilePath, JsonSerializer.Serialize(oversized));
             var normalizedOversized = AccountStore.Load();
             Require(normalizedOversized.Accounts.Count == AccountStore.MaxAccounts + 2 &&
@@ -146,11 +155,14 @@ public static class AccountsCheck
                     normalizedOversized.Accounts[0].NeedsLogin &&
                     !string.IsNullOrWhiteSpace(normalizedOversized.Warning),
                 "Normalization silently discarded an empty-token or over-limit account");
+            Require(!File.Exists(AccountStore.FilePath) && File.ReadAllBytes(databasePath).AsSpan().IndexOf("https://oversized"u8) < 0 &&
+                    AccountStore.Load().Accounts.Count == normalizedOversized.Accounts.Count,
+                "Legacy accounts were not rewritten as encrypted records on first read");
             AccountStore.AddOrUpdate(normalizedOversized.Accounts[1] with { Token = "updated-token" });
             Require(AccountStore.Load().Accounts.Count == AccountStore.MaxAccounts + 2,
                 "Saving normalized account data discarded records beyond the limit");
 
-            File.Delete(AccountStore.FilePath);
+            File.Delete(databasePath);
             File.WriteAllText(legacyPath, JsonSerializer.Serialize(new { Server = "https://example.com", Token = "keep-me" }));
             var migrationFailed = false;
             try
@@ -161,19 +173,23 @@ public static class AccountsCheck
             catch (HttpRequestException) { migrationFailed = true; }
             Require(migrationFailed && File.Exists(legacyPath) && !File.Exists(AccountStore.FilePath),
                 "A failed legacy import removed or overwrote the only session");
+            Require(LocalEncryptedFile.IsEncrypted(legacyPath) && SessionStore.Load()?.Token == "keep-me",
+                "A failed import left the legacy token in cleartext or lost it");
             Require(AccountStore.LegacyServerForLogin() == "https://example.com",
                 "The legacy server was not available for a manual login");
             AccountStore.AddOrUpdate(new StoredAccount("https://example.com", Id(7), "manual", "Manual", "manual-token"));
             Require(!File.Exists(legacyPath),
                 "A successful manual login left the legacy session token on disk");
 
+            File.Delete(databasePath);
             const string damagedContents = "{ not valid json";
             File.WriteAllText(AccountStore.FilePath, damagedContents);
             var damaged = AccountStore.Load();
             var quarantined = Directory.GetFiles(directory, "accounts.json.corrupt-*").SingleOrDefault();
             Require(damaged.Accounts.Count == 0 && !File.Exists(AccountStore.FilePath) &&
                     !string.IsNullOrWhiteSpace(damaged.Warning) && quarantined is not null &&
-                    File.ReadAllText(quarantined) == damagedContents,
+                    LocalEncryptedFile.IsEncrypted(quarantined) &&
+                    System.Text.Encoding.UTF8.GetString(LocalEncryptedFile.ReadBytes(quarantined, _ => false, 1024)) == damagedContents,
                 "Corrupt account data was not quarantined with a user warning");
             Require(AccountStore.Load().Warning is null,
                 "Corrupt-account warning was not limited to the first read");

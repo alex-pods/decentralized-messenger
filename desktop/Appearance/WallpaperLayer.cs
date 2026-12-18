@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -43,7 +44,7 @@ public sealed class WallpaperLayer : Control
                 if (settings.ImagePath is { } path) _bitmap = WallpaperRaster.Custom(path, settings.Blur);
                 else if (settings.Kind != "none") _bitmap = WallpaperRaster.Pattern(settings.Kind, theme, settings.Blur);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException or CryptographicException) { }
         }
         InvalidateVisual();
     }

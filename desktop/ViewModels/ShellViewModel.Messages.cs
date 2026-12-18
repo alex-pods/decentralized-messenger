@@ -104,6 +104,11 @@ public partial class ShellViewModel
     {
         var chat = SelectedChat;
         if (chat == null) return;
+        if (IsViewingSearchContext && _searchContextMessageId is { } anchor)
+        {
+            await LoadSearchContext(chat, anchor);
+            return;
+        }
         if (ConversationLoadError != null)
         {
             await RetryOpenChat();
@@ -155,6 +160,8 @@ public partial class ShellViewModel
         foreach (var m in members) _names[m.Id] = m.DisplayName;
         SetChatRole(members.FirstOrDefault(m => m.Id == _me.Id)?.Role ?? "");
         if (!replace) return;
+        IsViewingSearchContext = false;
+        _searchContextMessageId = null;
         Messages.Clear();
         foreach (var m in messages) Messages.Add(MessageMapper.ToItem(m, _me.Id, NameOf));
         RestoreRelays(chat.Id);
@@ -317,6 +324,7 @@ public partial class ShellViewModel
 
     async Task MergeAfter(ChatItem chat, long afterSequence)
     {
+        if (IsViewingSearchContext) { await ReturnToLatestMessages(); return; }
         var gen = _openGen;
         try
         {
@@ -351,7 +359,10 @@ public partial class ShellViewModel
                 var fresh = MessageMapper.ToItem(m, _me.Id, NameOf);
                 existing.Text = fresh.Text;
                 if (m.Attachments != null || fresh.IsDeleted || fresh.IsNotStored)
+                {
+                    existing.Attachments = fresh.Attachments;
                     existing.Images = fresh.Images;
+                }
                 existing.Meta = fresh.Meta;
                 existing.Forwarded = fresh.Forwarded;
                 existing.ForwardedTip = fresh.ForwardedTip;
@@ -721,6 +732,7 @@ public partial class ShellViewModel
     {
         if (_closed) return;
         CacheEvent(e);
+        RefreshMessageSearch(e);
         switch (e.Type)
         {
             case "followed" when e.ChatId == SelectedChat?.Id:
@@ -756,6 +768,8 @@ public partial class ShellViewModel
                 RemovePin(unpinned);
                 break;
             case "message_deleted":
+                if (e.ChatId == SelectedChat?.Id && e.MessageId == MediaViewer?.Attachment.MessageId && Overlay == "media")
+                    CloseOverlay();
                 if (e.ChatId == SelectedChat?.Id && e.MessageId == _imageMessageId && Overlay == "images")
                     CloseOverlay();
                 if (e.ChatId is { } deletedChat && e.MessageId is { } deletedId)
@@ -832,9 +846,10 @@ public partial class ShellViewModel
             return;
         }
         UpdateChatPreview(chat, message);
-        if (unread && SelectedChat?.Id != chat.Id) chat.Unread = true;
+        if (unread && (SelectedChat?.Id != chat.Id || IsViewingSearchContext)) chat.Unread = true;
         if (SelectedChat?.Id != chat.Id) return;
         var existing = Messages.FirstOrDefault(m => m.Id == message.Id);
+        if (IsViewingSearchContext && existing == null) return;
         if (existing == null)
         {
             var item = MessageMapper.ToItem(message, _me.Id, NameOf);
@@ -847,7 +862,10 @@ public partial class ShellViewModel
             var fresh = MessageMapper.ToItem(message, _me.Id, NameOf);
             existing.Text = fresh.Text;
             if (message.Attachments != null || fresh.IsDeleted || fresh.IsNotStored)
+            {
+                existing.Attachments = fresh.Attachments;
                 existing.Images = fresh.Images;
+            }
             existing.Meta = fresh.Meta;
             existing.Forwarded = fresh.Forwarded;
             existing.ForwardedTip = fresh.ForwardedTip;
@@ -860,6 +878,7 @@ public partial class ShellViewModel
 
     void TouchPreview()
     {
+        if (IsViewingSearchContext) { _ = ReloadChats(); return; }
         if (SelectedChat == null) return;
         var last = LastStoredMessage();
         if (last == null)
@@ -877,7 +896,7 @@ public partial class ShellViewModel
     void UpdateChatPreview(ChatItem chat, MessageDto message)
     {
         if (message.Sequence < chat.LastMessageSequence) return;
-        chat.SetPreview(MessageMapper.PreviewAuthor(message.SenderId, _me.Id, NameOf), MessageMapper.Body(message));
+        chat.SetPreview(MessageMapper.PreviewAuthor(message.SenderId, _me.Id, NameOf), MessageMapper.PreviewBody(message));
         chat.Time = MessageMapper.FormatTime(message.SentAt);
         UpdateChatOrder(chat, message.Id, message.Sequence,
             DateTimeOffset.TryParse(message.SentAt, out var sentAt) ? sentAt : null);

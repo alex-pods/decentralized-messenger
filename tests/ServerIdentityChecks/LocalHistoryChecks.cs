@@ -92,9 +92,16 @@ internal static class LocalHistoryChecks
         }
 
         reopened.UpdateLocalPins(pins => pins.RemoveAll(pin => pin.MessageId == m1.Id) > 0);
+        var legacyPinFile = Directory.GetFiles(LocalPinStore.DirectoryPath, "*.json").First(path =>
+            LocalEncryptedFile.ReadJson<List<LocalPinStore.Entry>>(path).Any(pin => pin.Text == pinText));
+        File.WriteAllText(legacyPinFile, System.Text.Json.JsonSerializer.Serialize(new LocalPinStore.Entry[]
+        {
+            new(chat, m1.Id, pinText), new("10", "100", "numeric pin")
+        }));
         reopened.ImportLegacyPins(user, ServerTrustStore.AddressesFor(fingerprint));
         Expect(reopened.ReadLocalPins().Count == 0, "Updating the address reimported a removed pin");
-        Expect(LocalPinStore.Load(oldAddress, user).Count == 2, "Legacy pin source was modified");
+        Expect(LocalEncryptedFile.IsEncrypted(legacyPinFile) && LocalPinStore.Load(oldAddress, user).Count == 2,
+            "Previously imported pins were not encrypted or their contents changed");
         var previousPinDirectory = LocalPinStore.DirectoryPath;
         try
         {

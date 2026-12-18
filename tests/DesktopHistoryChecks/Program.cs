@@ -11,14 +11,20 @@ using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MessengerDesktop;
+using MessengerDesktop.Appearance;
 using MessengerDesktop.Views;
+using SkiaSharp;
 
 // Actual ShellView + HTTP/WebSocket fixture; no running backend, accounts or database needed.
 AppBuilder.Configure<App>().UseSkia()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
     .WithInterFont().SetupWithoutStarting();
+var dataDirectory = Path.Combine(Path.GetTempPath(), "messenger-history-check-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(dataDirectory);
+CheckLocalWallpapers(dataDirectory);
 using var server = new HistoryServer();
-ServerTrustStore.TestFilePath = Path.Combine(Path.GetTempPath(), "messenger-history-check-" + Guid.NewGuid().ToString("N") + ".json");
+ServerTrustStore.TestFilePath = Path.Combine(dataDirectory, "server-trust.json");
+LocalHistoryStore.DirectoryPath = Path.Combine(dataDirectory, "history");
 using var api = new MessengerClient(server.Url, "test");
 var window = new Window { Width = 1100, Height = 760 };
 var vm = new ShellViewModel(new Navigator(window), api, new ProfileDto { Id = HistoryServer.User(1), Tag = "me", DisplayName = "Me" });
@@ -60,7 +66,7 @@ void Settle()
     for (var i = 0; i < 30; i++) { Pump(); Thread.Sleep(5); }
 }
 
-void Check(bool condition, string label)
+static void Check(bool condition, string label)
 {
     if (!condition) throw new Exception(label);
     Console.WriteLine("OK " + label);
@@ -231,7 +237,80 @@ finally
     vm.SelectedChat = null;
     view.DataContext = null;
     window.Close();
-    File.Delete(ServerTrustStore.TestFilePath!);
+    Directory.Delete(dataDirectory, recursive: true);
+}
+
+static void CheckLocalWallpapers(string directory)
+{
+    var previousDirectory = WallpaperSettings.DirectoryPath;
+    var previousWallpaper = WallpaperSettings.Current;
+    var previousThemePath = ThemeSettings.FilePath;
+    ThemeSettings.FilePath = Path.Combine(directory, "appearance.json");
+    WallpaperSettings.DirectoryPath = Path.Combine(directory, "wallpapers");
+    Directory.CreateDirectory(WallpaperSettings.DirectoryPath);
+    try
+    {
+        using var bitmap = new SKBitmap(32, 16);
+        bitmap.Erase(SKColors.Coral);
+        using var image = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        var png = image.ToArray();
+        using var stream = new MemoryStream(png);
+        var imported = Task.Run(() => WallpaperSettings.Import(stream)).GetAwaiter().GetResult();
+        var databasePath = WallpaperSettings.Database.DatabasePath;
+        Check(!File.Exists(imported.ImagePath) && WallpaperSettings.Database.Exists(imported.ImagePath!) &&
+            File.ReadAllBytes(databasePath).AsSpan().IndexOf(png) < 0, "wallpaper stored encrypted in SQLite");
+        File.Delete(databasePath);
+
+        var id = Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant();
+        var legacy = new WallpaperSettings("custom", id, 4);
+        var settings = Path.Combine(WallpaperSettings.DirectoryPath, "wallpaper.json");
+        File.WriteAllBytes(legacy.ImagePath!, png);
+        File.WriteAllText(settings, JsonSerializer.Serialize(legacy));
+        WallpaperSettings.Restore();
+        Check(WallpaperSettings.Current == legacy && !File.Exists(settings) && !File.Exists(legacy.ImagePath) &&
+            File.ReadAllBytes(databasePath).AsSpan().IndexOf(png) < 0, "legacy wallpaper and selection migrated into SQLite");
+        Check(WallpaperSettings.ReadImage(legacy.ImagePath!).SequenceEqual(png),
+            "legacy wallpaper migration preserves the image");
+        using var sharp = WallpaperRaster.Custom(legacy.ImagePath!, 0);
+        using var blurred = WallpaperRaster.Custom(legacy.ImagePath!, legacy.Blur);
+        Check(sharp.PixelSize.Width == 32 && blurred.PixelSize.Height == 16,
+            "encrypted wallpaper renders with and without blur");
+
+        WallpaperSettings.SaveAppearance();
+        var savedTheme = ThemeSettings.Current;
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + databasePath + ";Pooling=False"))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = """
+                CREATE TRIGGER reject_selection BEFORE INSERT ON records WHEN NEW.name = 'wallpapers/wallpaper.json'
+                BEGIN SELECT RAISE(ABORT, 'simulated save failure'); END;
+                """;
+            cmd.ExecuteNonQuery();
+            ThemeSettings.Apply(savedTheme with { Name = "transaction test" });
+            WallpaperSettings.Apply(new());
+            try
+            {
+                try { WallpaperSettings.SaveAppearance(); throw new Exception("Expected SQLite write failure"); }
+                catch (IOException) { }
+                Check(ThemeSettings.ReadFrom(ThemeSettings.FilePath) == savedTheme && WallpaperSettings.Read() == legacy,
+                    "failed appearance transaction preserves both theme and wallpaper");
+            }
+            finally { ThemeSettings.Apply(savedTheme); }
+            cmd.CommandText = "UPDATE records SET payload=zeroblob(length(payload)) WHERE name LIKE '%.png'";
+            Check(cmd.ExecuteNonQuery() == 1, "tamper with the stored wallpaper");
+        }
+        var rejected = false;
+        try { WallpaperSettings.ReadImage(legacy.ImagePath!); }
+        catch (CryptographicException) { rejected = true; }
+        Check(rejected, "tampered wallpaper ciphertext is rejected");
+    }
+    finally
+    {
+        ThemeSettings.FilePath = previousThemePath;
+        WallpaperSettings.DirectoryPath = previousDirectory;
+        WallpaperSettings.Apply(previousWallpaper);
+    }
 }
 
 sealed class HistoryServer : IDisposable

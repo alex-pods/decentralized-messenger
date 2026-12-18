@@ -67,8 +67,16 @@ public partial class ShellView
         ReferenceEquals(_vm, vm) && !vm.IsClosed && vm.SelectedChat?.Id == id &&
         vm.CanOpenImageComposer && !vm.OverlayOpen;
 
-    static async Task OpenImageFiles(ShellViewModel vm, IStorageFile[] files)
+    async Task OpenImageFiles(ShellViewModel vm, IStorageFile[] files)
     {
+        if (files.Any(file => Path.GetExtension(file.Name).ToLowerInvariant() is not (".jpg" or ".jpeg" or ".png" or ".webp" or ".gif" or ".bmp")))
+        {
+            vm.OpenAttachmentComposerCommand.Execute(null);
+            if (_attachmentComposeView is { } attachments)
+                await attachments.ChooseFiles(() => Task.FromResult<IReadOnlyList<IStorageFile>>(files));
+            else foreach (var file in files) file.Dispose();
+            return;
+        }
         vm.OpenImageComposerCommand.Execute(null);
         if (vm.ImageComposer is { CanChoose: true } composer)
             await composer.ChooseImages(() => Task.FromResult<IReadOnlyList<IStorageFile>>(files));

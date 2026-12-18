@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Xml.Linq;
 using System.Runtime.InteropServices;
 using Avalonia;
@@ -13,8 +14,19 @@ internal static class WallpaperRaster
     // Render static backgrounds once per selection, including in software screenshots.
     internal static Bitmap Custom(string path, double blur)
     {
-        if (blur == 0) return new Bitmap(path);
-        using var original = SKBitmap.Decode(path) ?? throw new InvalidDataException("Изображение повреждено.");
+        var bytes = WallpaperSettings.ReadImage(path);
+        try
+        {
+            using var stream = new MemoryStream(bytes, writable: false);
+            if (blur == 0) return new Bitmap(stream);
+            using var original = SKBitmap.Decode(stream) ?? throw new InvalidDataException("Изображение повреждено.");
+            return Blur(original, blur);
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    static Bitmap Blur(SKBitmap original, double blur)
+    {
         var sigma = (float)(blur * original.Width / 900);
         var padding = (int)Math.Ceiling(sigma * 3);
         using var padded = new SKBitmap(original.Width + padding * 2, original.Height + padding * 2);

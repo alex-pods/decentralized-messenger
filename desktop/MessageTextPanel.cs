@@ -18,6 +18,7 @@ public sealed class MessageTextPanel : Panel
         metadata.Measure(availableSize);
         _textHeight = text.DesiredSize.Height;
         if (!metadata.IsVisible) return text.DesiredSize;
+        if (!text.IsVisible) { _inline = false; return metadata.DesiredSize; }
         var lastWidth = text.TextLayout.TextLines.LastOrDefault()?.WidthIncludingTrailingWhitespace ?? 0;
         _inline = lastWidth + Gap + metadata.DesiredSize.Width <= availableSize.Width;
         var width = _inline ? Math.Max(text.DesiredSize.Width, lastWidth + Gap + metadata.DesiredSize.Width)

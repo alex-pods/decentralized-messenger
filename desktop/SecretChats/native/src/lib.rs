@@ -1,16 +1,17 @@
-use base64::{Engine as _, engine::general_purpose::STANDARD};
+mod olm_suite;
+mod pq_suite;
+
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{panic::catch_unwind, ptr, slice};
-use vodozemac::{
-    Curve25519PublicKey, Ed25519PublicKey, Ed25519Signature,
-    olm::{Account, OlmMessage, Session, SessionConfig},
-};
 use zeroize::Zeroize;
 
 const MAX_INPUT: usize = 2 * 1024 * 1024;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+/// Each operation belongs to a cipher suite: the shared `create`/`verify`
+/// identity operations, the classic `olm` suite, and the post-quantum `pq_*`
+/// operations of the `pq1` suite.
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
@@ -42,70 +43,44 @@ enum Request {
         kind: usize,
         data: String,
     },
-}
-
-fn encrypt(mut session: Session, plaintext: &str) -> Result<Value> {
-    let (kind, ciphertext) = session.encrypt(plaintext)?.to_parts();
-    Ok(
-        json!({ "session": serde_json::to_string(&session.pickle())?, "kind": kind, "ciphertext": STANDARD.encode(ciphertext) }),
-    )
+    PqPrekey {
+        account: String,
+        context: String,
+    },
+    PqStart {
+        context: String,
+        peer_key: String,
+        plaintext: String,
+    },
+    PqEncrypt {
+        session: String,
+        plaintext: String,
+    },
+    PqOpen {
+        context: String,
+        secret: Option<String>,
+        session: Option<String>,
+        kind: usize,
+        data: String,
+    },
 }
 
 fn run(input: &[u8]) -> Result<Value> {
     match serde_json::from_slice(input)? {
-        Request::Create => {
-            let account = Account::new();
-            Ok(json!({
-                "account": serde_json::to_string(&account.pickle())?,
-                "signingKey": account.ed25519_key().to_base64(),
-                "exchangeKey": account.curve25519_key().to_base64()
-            }))
-        }
-        Request::Prekey { account, context } => {
-            // Read the standalone pickle with the JSON deserializer so its integer map keys round-trip.
-            let mut account = Account::from_pickle(serde_json::from_str(&account)?);
-            account.generate_one_time_keys(1);
-            let prekey = account
-                .one_time_keys()
-                .values()
-                .next()
-                .ok_or("missing prekey")?
-                .to_base64();
-            let signature = account
-                .sign(format!("{context}\n{prekey}").as_bytes())
-                .to_base64();
-            account.mark_keys_as_published();
-            Ok(
-                json!({ "account": serde_json::to_string(&account.pickle())?, "prekey": prekey, "signature": signature }),
-            )
-        }
+        Request::Create => olm_suite::create(),
+        Request::Prekey { account, context } => olm_suite::prekey(&account, &context),
         Request::Verify {
             key,
             signature,
             data,
-        } => {
-            Ed25519PublicKey::from_base64(&key)?
-                .verify(data.as_bytes(), &Ed25519Signature::from_base64(&signature)?)?;
-            Ok(json!({}))
-        }
+        } => olm_suite::verify(&key, &signature, &data),
         Request::Start {
             account,
             peer,
             prekey,
             plaintext,
-        } => {
-            let session = Account::from_pickle(serde_json::from_str(&account)?)
-                .create_outbound_session(
-                    SessionConfig::version_1(),
-                    Curve25519PublicKey::from_base64(&peer)?,
-                    Curve25519PublicKey::from_base64(&prekey)?,
-                )?;
-            encrypt(session, &plaintext)
-        }
-        Request::Encrypt { session, plaintext } => encrypt(
-            Session::from_pickle(serde_json::from_str(&session)?),
-            &plaintext,
-        ),
+        } => olm_suite::start(&account, &peer, &prekey, &plaintext),
+        Request::Encrypt { session, plaintext } => olm_suite::encrypt_pickle(&session, &plaintext),
         Request::Open {
             account,
             session,
@@ -113,42 +88,27 @@ fn run(input: &[u8]) -> Result<Value> {
             prekey,
             kind,
             data,
-        } => {
-            let message = OlmMessage::from_parts(kind, &STANDARD.decode(&data)?)?;
-            let mut account = Account::from_pickle(serde_json::from_str(&account)?);
-            let (session, plaintext) = match session {
-                Some(saved) => {
-                    let mut session = Session::from_pickle(serde_json::from_str(&saved)?);
-                    let plaintext = session.decrypt(&message)?;
-                    (session, plaintext)
-                }
-                None => {
-                    let OlmMessage::PreKey(first) = message else {
-                        return Err("prekey message required".into());
-                    };
-                    if first.one_time_key() != Curve25519PublicKey::from_base64(&prekey)? {
-                        return Err("unexpected one-time key".into());
-                    }
-                    let joined = account.create_inbound_session(
-                        SessionConfig::version_1(),
-                        Curve25519PublicKey::from_base64(&peer)?,
-                        &first,
-                    )?;
-                    (joined.session, joined.plaintext)
-                }
-            };
-            Ok(json!({
-                "account": serde_json::to_string(&account.pickle())?,
-                "session": serde_json::to_string(&session.pickle())?,
-                "plaintext": String::from_utf8(plaintext)?,
-            }))
-        }
+        } => olm_suite::open(&account, session.as_deref(), &peer, &prekey, kind, &data),
+        Request::PqPrekey { account, context } => pq_suite::prekey(&account, &context),
+        Request::PqStart {
+            context,
+            peer_key,
+            plaintext,
+        } => pq_suite::start(&context, &peer_key, &plaintext),
+        Request::PqEncrypt { session, plaintext } => pq_suite::encrypt(&session, &plaintext),
+        Request::PqOpen {
+            context,
+            secret,
+            session,
+            kind,
+            data,
+        } => pq_suite::open(&context, secret.as_deref(), session.as_deref(), kind, &data),
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn messenger_secret_version() -> u32 {
-    1
+    2
 }
 
 #[unsafe(no_mangle)]
@@ -182,6 +142,7 @@ pub unsafe extern "C" fn messenger_secret_free(output: *mut u8, len: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn call(request: Value) -> Value {
         run(&serde_json::to_vec(&request).unwrap()).unwrap()
@@ -213,5 +174,128 @@ mod tests {
         open["prekey"] = acceptance["prekey"].clone();
         open["account"] = other["account"].clone();
         assert!(run(&serde_json::to_vec(&open).unwrap()).is_err());
+    }
+
+    #[test]
+    fn pq1_bootstrap_and_ratchet_roundtrip() {
+        let context = "messenger-secret-pq1-v1\nserver\nchat\na\nb";
+        let recipient = call(json!({"op": "create"}));
+        let acceptance = call(json!({
+            "op": "pq_prekey", "account": recipient["account"], "context": context,
+        }));
+
+        // Signature over the encapsulation key verifies with the identity key.
+        call(json!({
+            "op": "verify", "key": recipient["signingKey"], "signature": acceptance["signature"],
+            "data": format!("{context}\n{}", acceptance["pqKey"].as_str().unwrap()),
+        }));
+
+        // Initiator bootstraps.
+        let bootstrap = call(json!({
+            "op": "pq_start", "context": context,
+            "peer_key": acceptance["pqKey"], "plaintext": "hello pq",
+        }));
+        let mut initiator_session = bootstrap["session"].clone();
+
+        // Recipient opens the bootstrap with its decapsulation key.
+        let opened = call(json!({
+            "op": "pq_open", "context": context, "secret": acceptance["secret"],
+            "session": null, "kind": 0, "data": bootstrap["data"],
+        }));
+        assert_eq!(opened["plaintext"], "hello pq");
+        let mut recipient_session = opened["session"].clone();
+
+        // Messages flow in both directions, advancing both chains.
+        for round in 0..3 {
+            let text = format!("i2r {round}");
+            let sent = call(json!({
+                "op": "pq_encrypt", "session": initiator_session, "plaintext": text,
+            }));
+            initiator_session = sent["session"].clone();
+            let received = call(json!({
+                "op": "pq_open", "context": context, "secret": null,
+                "session": recipient_session, "kind": 1, "data": sent["data"],
+            }));
+            assert_eq!(received["plaintext"], text);
+            recipient_session = received["session"].clone();
+
+            let text = format!("r2i {round}");
+            let sent = call(json!({
+                "op": "pq_encrypt", "session": recipient_session, "plaintext": text,
+            }));
+            recipient_session = sent["session"].clone();
+            let received = call(json!({
+                "op": "pq_open", "context": context, "secret": null,
+                "session": initiator_session, "kind": 1, "data": sent["data"],
+            }));
+            assert_eq!(received["plaintext"], text);
+            initiator_session = received["session"].clone();
+        }
+    }
+
+    #[test]
+    fn pq1_rejects_wrong_key_tampering_and_replay() {
+        let context = "ctx";
+        let recipient = call(json!({"op": "create"}));
+        let acceptance = call(json!({
+            "op": "pq_prekey", "account": recipient["account"], "context": context,
+        }));
+        let other = call(json!({
+            "op": "pq_prekey", "account": acceptance["account"], "context": context,
+        }));
+        let bootstrap = call(json!({
+            "op": "pq_start", "context": context,
+            "peer_key": acceptance["pqKey"], "plaintext": "secret",
+        }));
+
+        // A different decapsulation key cannot open the bootstrap.
+        assert!(
+            run(&serde_json::to_vec(&json!({
+                "op": "pq_open", "context": context, "secret": other["secret"],
+                "session": null, "kind": 0, "data": bootstrap["data"],
+            }))
+            .unwrap())
+            .is_err()
+        );
+
+        // Tampered ciphertext fails authentication.
+        let mut raw = base64::Engine::decode(
+            &base64::engine::general_purpose::STANDARD,
+            bootstrap["data"].as_str().unwrap(),
+        )
+        .unwrap();
+        let last = raw.len() - 1;
+        raw[last] ^= 1;
+        assert!(
+            run(&serde_json::to_vec(&json!({
+                "op": "pq_open", "context": context, "secret": acceptance["secret"],
+                "session": null, "kind": 0, "data": base64::Engine::encode(
+                    &base64::engine::general_purpose::STANDARD, &raw),
+            }))
+            .unwrap())
+            .is_err()
+        );
+
+        // A consumed chain step cannot be replayed.
+        let opened = call(json!({
+            "op": "pq_open", "context": context, "secret": acceptance["secret"],
+            "session": null, "kind": 0, "data": bootstrap["data"],
+        }));
+        let sent = call(json!({
+            "op": "pq_encrypt", "session": bootstrap["session"], "plaintext": "once",
+        }));
+        let first = call(json!({
+            "op": "pq_open", "context": context, "secret": null,
+            "session": opened["session"], "kind": 1, "data": sent["data"],
+        }));
+        assert_eq!(first["plaintext"], "once");
+        assert!(
+            run(&serde_json::to_vec(&json!({
+                "op": "pq_open", "context": context, "secret": null,
+                "session": first["session"], "kind": 1, "data": sent["data"],
+            }))
+            .unwrap())
+            .is_err()
+        );
     }
 }

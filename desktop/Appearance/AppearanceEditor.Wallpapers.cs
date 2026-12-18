@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -55,7 +56,7 @@ public sealed partial class AppearanceEditor
                 var next = await WallpaperSettings.Import(stream);
                 if (!_closed) { SelectWallpaper(next with { Blur = WallpaperSettings.Current.Blur }); _error.Text = ""; }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException or CryptographicException)
             { if (!_closed) _error.Text = ex is InvalidDataException ? ex.Message : "Не удалось загрузить фон. Попробуйте другое изображение."; }
             finally { _importing = false; choose.IsEnabled = true; if (_closed) WallpaperSettings.Prune(); }
         };

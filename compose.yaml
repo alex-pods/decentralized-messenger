@@ -13,6 +13,8 @@ services:
       MESSENGER_ASSET_SOURCE: ${MESSENGER_ASSET_SOURCE:-}
       MESSENGER_SECRET_CHATS: ${MESSENGER_SECRET_CHATS:-false}
       MESSENGER_SECRET_RETENTION_DAYS: ${MESSENGER_SECRET_RETENTION_DAYS:-30}
+      MESSENGER_SEARCH: ${MESSENGER_SEARCH:-true}
+      MESSENGER_EMBEDDINGS_URL: http://embeddings:8091
     volumes:
       - messenger-data:/state
     restart: unless-stopped
@@ -28,5 +30,31 @@ services:
       options:
         max-size: 10m
         max-file: "2"
+  embeddings:
+    build:
+      context: ./embeddings
+    environment:
+      EMBEDDING_THREADS: ${EMBEDDING_THREADS:-2}
+    volumes:
+      - messenger-models:/models
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,noexec,size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=5)"]
+      interval: 30s
+      timeout: 6s
+      start_period: 300s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "2"
 volumes:
   messenger-data:
+  messenger-models:

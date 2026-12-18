@@ -288,21 +288,20 @@ internal sealed class LocalHistoryStore
 
     private static bool ImportPins(LocalPins pins, string source, Func<List<LocalPinStore.Entry>?> load)
     {
-        if (pins.ImportedAddresses.Contains(source)) return false;
         List<LocalPinStore.Entry>? entries;
         try { entries = load(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or CryptographicException)
         {
             return false;
         }
-        if (entries == null) return false; // The converted file can arrive after the first sign-in.
+        // Even a previously imported source may still need to be encrypted on disk.
+        if (entries == null || !pins.ImportedAddresses.Add(source)) return false;
         foreach (var entry in entries)
         {
             if (entry == null || !EntityIds.IsMessageInChat(entry.MessageId, entry.ChatId) ||
                 pins.Entries.Any(p => p.ChatId == entry.ChatId && p.MessageId == entry.MessageId)) continue;
             pins.Entries.Add(entry);
         }
-        pins.ImportedAddresses.Add(source);
         return true;
     }
 

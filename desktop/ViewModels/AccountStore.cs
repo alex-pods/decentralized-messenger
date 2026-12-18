@@ -49,15 +49,16 @@ public static class AccountStore
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "messenger-desktop", "accounts.json");
 
-    static string LegacyFilePath => Preview.Server != null
-        ? Path.Combine(Preview.OutDir, "test-session.json")
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "messenger-desktop", "session.json");
+    static string LegacyFilePath => SessionStore.FilePath;
+    static AppDatabase Database => AppDatabase.ForFile(FilePath);
 
     public static AccountData Load()
     {
         lock (Gate)
+        {
+            using var storageLock = LocalEncryptedFile.Lock(FilePath);
             return LoadLocked();
+        }
     }
 
     public static string? TakeLoadWarning()
@@ -75,10 +76,10 @@ public static class AccountStore
         if (!File.Exists(LegacyFilePath)) return null;
         try
         {
-            var saved = JsonSerializer.Deserialize<SessionStore.Saved>(File.ReadAllText(LegacyFilePath));
-            return string.IsNullOrWhiteSpace(saved?.Server) ? null : saved.Server;
+            var saved = LocalEncryptedFile.ReadJson<SessionStore.Saved>(LegacyFilePath);
+            return string.IsNullOrWhiteSpace(saved.Server) ? null : saved.Server;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or CryptographicException)
         {
             return null;
         }
@@ -90,11 +91,16 @@ public static class AccountStore
     {
         lock (Gate)
         {
-            if (File.Exists(FilePath) || !File.Exists(LegacyFilePath)) return false;
+            if (!File.Exists(LegacyFilePath)) return false;
+            if (Database.Exists(FilePath))
+            {
+                _ = SessionStore.Load(); // Seal a remaining legacy session even when accounts already exist.
+                return false;
+            }
         }
 
-        var saved = JsonSerializer.Deserialize<SessionStore.Saved>(await File.ReadAllTextAsync(LegacyFilePath, cancellationToken))
-            ?? throw new InvalidDataException("Старая сессия пуста или повреждена");
+        cancellationToken.ThrowIfCancellationRequested();
+        var saved = LocalEncryptedFile.ReadJson<SessionStore.Saved>(LegacyFilePath);
         if (string.IsNullOrWhiteSpace(saved.Server) || string.IsNullOrWhiteSpace(saved.Token))
             throw new InvalidDataException("В старой сессии отсутствуют сервер или токен");
 
@@ -106,7 +112,8 @@ public static class AccountStore
             ServerFingerprint: fingerprint);
         lock (Gate)
         {
-            if (File.Exists(FilePath)) return false;
+            using var storageLock = LocalEncryptedFile.Lock(FilePath);
+            if (Database.Exists(FilePath)) return false;
             SaveLocked(new AccountData { Accounts = [account], ActiveAccount = account.Identity });
             var warning = DeleteLegacyFileIfPresent();
             if (warning is not null) throw new IOException(warning);
@@ -121,6 +128,7 @@ public static class AccountStore
     {
         lock (Gate)
         {
+            using var storageLock = LocalEncryptedFile.Lock(FilePath);
             var data = LoadLocked();
             var normalized = account with { Server = NormalizeServer(account.Server) };
             if (string.IsNullOrWhiteSpace(normalized.Server) || !Messenger.Identifiers.EntityIds.IsUser(normalized.UserId) ||
@@ -147,6 +155,7 @@ public static class AccountStore
     {
         lock (Gate)
         {
+            using var storageLock = LocalEncryptedFile.Lock(FilePath);
             var data = LoadLocked();
             var index = data.Accounts.FindIndex(account => account.Identity == identity);
             if (index < 0) return null;
@@ -160,6 +169,7 @@ public static class AccountStore
     {
         lock (Gate)
         {
+            using var storageLock = LocalEncryptedFile.Lock(FilePath);
             var data = LoadLocked();
             var index = data.Accounts.FindIndex(account => account.Identity == identity);
             if (index < 0) return null;
@@ -194,12 +204,13 @@ public static class AccountStore
 
     static AccountData LoadLocked()
     {
-        if (!File.Exists(FilePath)) return new();
+        if (!Database.Exists(FilePath)) return new();
+        AccountData data;
         try
         {
-            return Normalize(ReadAccountData());
+            data = Normalize(Database.ReadJson<AccountData>(FilePath, Json, ReadAccountData));
         }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+        catch (Exception ex) when (File.Exists(FilePath) && ex is JsonException or InvalidDataException)
         {
             var corruptPath = QuarantineCorruptFile();
             var warning = $"Список аккаунтов повреждён. Копия сохранена в {Path.GetFileName(corruptPath)}.";
@@ -209,6 +220,7 @@ public static class AccountStore
                 Warning = warning
             };
         }
+        return data;
     }
 
     static AccountData Normalize(AccountData data)
@@ -261,19 +273,18 @@ public static class AccountStore
     internal static bool IsNumericLegacyId(string? id) =>
         id is { Length: > 0 and <= 19 } && id.All(char.IsAsciiDigit);
 
-    static LocalHistoryKey AccountKey() => new(FilePath + ".key", "accounts");
+    static LocalHistoryKey AccountKey(bool create) => new(FilePath + ".key", "accounts", create);
 
     static AccountData ReadAccountData()
     {
         if (JsonNode.Parse(File.ReadAllText(FilePath)) is not JsonObject node)
             throw new InvalidDataException("Файл аккаунтов пуст или повреждён");
-        if (node["Encrypted"] is JsonValue sealedData)
+        if (node.ContainsKey("Encrypted"))
         {
-            if (node["Version"]?.GetValue<int>() != 1)
+            if (node["Encrypted"] is not JsonValue sealedData || node["Version"]?.GetValue<int>() != 1)
                 throw new CryptographicException("Неподдерживаемая версия файла аккаунтов");
-            if (!File.Exists(FilePath + ".key"))
-                throw new CryptographicException("Ключ файла аккаунтов недоступен");
-            try { return AccountKey().Decrypt<AccountData>("records", Convert.FromBase64String(sealedData.GetValue<string>())); }
+            try { return AccountKey(create: false).Decrypt<AccountData>("records", Convert.FromBase64String(sealedData.GetValue<string>())); }
+            catch (FileNotFoundException ex) { throw new CryptographicException("Ключ файла аккаунтов недоступен", ex); }
             catch (FormatException ex) { throw new CryptographicException("Повреждён зашифрованный файл аккаунтов", ex); }
         }
 
@@ -295,24 +306,18 @@ public static class AccountStore
             record["UserId"] = numeric.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    static void SaveLocked(AccountData data)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        var encrypted = AccountKey().Encrypt("records", Normalize(data));
-        ServerTrustStore.WriteJson(FilePath, new { Version = 1, Encrypted = Convert.ToBase64String(encrypted) });
-    }
+    static void SaveLocked(AccountData data) => Database.WriteJson(FilePath, Normalize(data), Json);
 
     static string QuarantineCorruptFile()
     {
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(FilePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         var timestamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff");
         var corruptPath = FilePath + ".corrupt-" + timestamp;
         while (File.Exists(corruptPath))
             corruptPath = FilePath + ".corrupt-" + timestamp + "-" + Guid.NewGuid().ToString("N");
-        File.Move(FilePath, corruptPath);
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(corruptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var damaged = File.ReadAllBytes(FilePath);
+        try { LocalEncryptedFile.WriteBytes(corruptPath, damaged); }
+        finally { CryptographicOperations.ZeroMemory(damaged); }
+        File.Delete(FilePath);
         return corruptPath;
     }
 
@@ -322,7 +327,7 @@ public static class AccountStore
             return null;
         try
         {
-            File.Delete(LegacyFilePath);
+            LocalEncryptedFile.Delete(LegacyFilePath);
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -1,10 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 
 namespace MessengerDesktop;
 
-/// <summary>Личные закрепы: отдельный файл для пары сервер/пользователь. Сеть не используется.</summary>
+/// <summary>Файлы личных закрепов старых версий, которые импортируются в локальную историю.</summary>
 public static class LocalPinStore
 {
     public sealed record Entry(string ChatId, string MessageId, string Text, string? SenderId = null,
@@ -24,7 +23,7 @@ public static class LocalPinStore
     {
         var path = FilePath(server, userId);
         return File.Exists(path)
-            ? JsonSerializer.Deserialize<List<Entry>>(File.ReadAllText(path)) ?? new()
+            ? LocalEncryptedFile.ReadJson<List<Entry>>(path)
             : new();
     }
 
@@ -32,17 +31,10 @@ public static class LocalPinStore
     {
         var path = FilePath(server, userId, ConvertedDirectoryPath);
         return File.Exists(path)
-            ? JsonSerializer.Deserialize<List<Entry>>(File.ReadAllText(path))
+            ? LocalEncryptedFile.ReadJson<List<Entry>>(path)
             : null;
     }
 
-    public static void Save(string server, string userId, List<Entry> entries)
-    {
-        var path = FilePath(server, userId);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(entries));
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        File.Move(temp, path, overwrite: true);
-    }
+    public static void Save(string server, string userId, List<Entry> entries) =>
+        LocalEncryptedFile.WriteJson(FilePath(server, userId), entries);
 }

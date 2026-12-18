@@ -14,4 +14,6 @@ public partial class ShellViewModel
 
     [RelayCommand]
     void AddAccount() => _accounts.AddAccount(this);
+
+    internal void RegisterOnDeployedServer(string address) => _accounts.AddAccount(this, address);
 }

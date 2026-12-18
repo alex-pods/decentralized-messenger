@@ -17,7 +17,9 @@ public sealed class AccountManager
 
     internal void Attach(ShellViewModel shell) => CurrentShell = shell;
 
-    public void AddAccount(ShellViewModel shell)
+    public void AddAccount(ShellViewModel shell) => AddAccount(shell, null);
+
+    internal void AddAccount(ShellViewModel shell, string? deployedServer)
     {
         AccountData data;
         try { data = AccountStore.Load(); }
@@ -36,7 +38,8 @@ public sealed class AccountManager
         CancelOperation();
         CurrentShell = shell;
         _nav.Go(new LoginViewModel(
-            _nav, shell.ThemeApi.ServerBase, data.Warning, accounts: this, adding: true, returnShell: shell));
+            _nav, deployedServer ?? shell.ThemeApi.ServerBase, data.Warning, accounts: this, adding: true, returnShell: shell)
+            { IsRegistration = deployedServer != null });
     }
 
     public void Reauthenticate(StoredAccount account, ShellViewModel? returnShell, string? error = null)

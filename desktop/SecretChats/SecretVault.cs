@@ -12,6 +12,9 @@ internal sealed record SecretLocalRoom(SecretRoom Remote)
     public string? Session { get; init; }
     public string? VerifiedCode { get; init; }
     public SecretAccept? Acceptance { get; init; }
+    /// ML-KEM decapsulation key of the "pq1" suite, kept until the bootstrap
+    /// packet arrives and the session replaces it.
+    public string? KemSecret { get; init; }
     public SecretPacket? Bootstrap { get; init; }
     public SecretPending? Pending { get; init; }
     public long After { get; init; }

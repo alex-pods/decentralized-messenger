@@ -60,3 +60,6 @@ internal sealed record CryptoAccount(string Account, string SigningKey, string E
 internal sealed record CryptoPrekey(string Account, string Prekey, string Signature);
 internal sealed record CryptoMessage(string Session, int Kind, string Ciphertext);
 internal sealed record CryptoReceived(string Account, string Session, string Plaintext);
+internal sealed record CryptoPqPrekey(string Account, string PqKey, string Secret, string Signature);
+internal sealed record CryptoPqMessage(string Session, string Data);
+internal sealed record CryptoPqReceived(string Session, string Plaintext);

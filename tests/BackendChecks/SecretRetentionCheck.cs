@@ -26,7 +26,7 @@ internal static class SecretRetentionCheck
                     """, new { alice, bob });
             await store.Register(alice, "sender", new("fixture", "fixture", "fixture"));
             await store.Register(bob, "receiver", new("fixture", "fixture", "fixture"));
-            var room = await store.Invite(alice, "sender", new(EntityIds.NewChat(), "receiver"));
+            var room = await store.Invite(alice, "sender", new(EntityIds.NewChat(), "receiver", SecretChatWire.OlmSuite));
             await store.Accept("receiver", new(room.Id, "fixture", "fixture"));
             var bootstrap = new SecretPacket(EntityIds.NewMessage(room.Id), 0, "bootstrap");
             await store.Confirm("sender", new(room.Id, bootstrap));

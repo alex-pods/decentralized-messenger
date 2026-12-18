@@ -15,14 +15,25 @@ public static class PreferencesCheck
             AppPreferences.FilePath = Path.Combine(directory, "settings.json");
             var databasePath = AppDatabase.ForFile(AppPreferences.FilePath).DatabasePath;
             AppPreferences.Load();
-            var expected = new UserPreferences { SendMode = SendMode.Enter, DoubleClick = DoubleClickAction.React, DoubleClickReaction = "🔥" };
+            var expected = new UserPreferences
+            {
+                SendMode = SendMode.Enter, DoubleClick = DoubleClickAction.React, DoubleClickReaction = "🔥",
+                TranslationTargetLanguage = "en"
+            };
             AppPreferences.Update(_ => expected);
             AppPreferences.Load();
             Require(AppPreferences.Current == expected && AppPreferences.SaveError == null &&
                 !File.Exists(AppPreferences.FilePath) && File.ReadAllBytes(databasePath).AsSpan().IndexOf("DoubleClick"u8) < 0,
                 "Encrypted settings did not survive reload");
             File.Delete(databasePath);
-            File.WriteAllText(AppPreferences.FilePath, "{\"SendMode\":999,\"DoubleClick\":-1,\"DoubleClickReaction\":\"unknown\"}");
+            File.WriteAllText(AppPreferences.FilePath, "{\"SendMode\":\"Enter\"}");
+            AppPreferences.Load();
+            Require(AppPreferences.Current is { SendMode: SendMode.Enter, TranslationTargetLanguage: "ru" } &&
+                !File.Exists(AppPreferences.FilePath),
+                "Older settings did not preserve the send mode and use the default translation language");
+            File.Delete(databasePath);
+            File.WriteAllText(AppPreferences.FilePath,
+                "{\"SendMode\":999,\"DoubleClick\":-1,\"DoubleClickReaction\":\"unknown\",\"TranslationTargetLanguage\":\"unknown\"}");
             AppPreferences.Load();
             Require(AppPreferences.Current == new UserPreferences() && !File.Exists(AppPreferences.FilePath),
                 "Legacy preferences were not migrated or invalid values were accepted");

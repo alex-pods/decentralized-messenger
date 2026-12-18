@@ -20,6 +20,8 @@ https://sftp-ftp-server.duckdns.org/messenger
 
 Экспериментальные секретные чаты Desktop: [сборка и проверка](docs/secret-chats.md).
 
+Поиск по смыслу внутри чата: [запуск модели, индекс и проверки](docs/message-search.md). В Desktop — лупа в заголовке чата или Ctrl+F.
+
 ## Развёртывание и тестовые окружения
 
 Для актуального бэкенда используйте [Docker Compose и развёртывание по SSH](tools/deploy/README.md).

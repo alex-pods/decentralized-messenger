@@ -12,12 +12,17 @@ public partial class ShellViewModel
     partial void OnSelectedChatChanged(ChatItem? oldValue, ChatItem? newValue)
     {
         if (oldValue?.Id == newValue?.Id) return;
+        CancelMessageSearch();
+        MessageSearchQuery = "";
+        MessageSearchResults.Clear();
+        IsViewingSearchContext = false;
+        _searchContextMessageId = null;
         ++_openGen;
         CancelHistoryLoad();
         IsOpeningChat = false;
         ConversationLoadError = null;
         ClearMembersPanel();
-        if (Overlay is "images" or "media" or ImageComposerOverlay or AttachmentComposerOverlay) CloseOverlay();
+        if (Overlay is "images" or "media" or ImageComposerOverlay or AttachmentComposerOverlay or MessageSearchOverlay) CloseOverlay();
         HasMore = false;
         ClearGroupActivity();
         if (HasWorkspacePage(WorkspacePage.Members) || HasWorkspacePage(WorkspacePage.Pins)) ResetWorkspace();

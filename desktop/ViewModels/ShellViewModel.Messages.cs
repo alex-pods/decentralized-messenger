@@ -104,6 +104,11 @@ public partial class ShellViewModel
     {
         var chat = SelectedChat;
         if (chat == null) return;
+        if (IsViewingSearchContext && _searchContextMessageId is { } anchor)
+        {
+            await LoadSearchContext(chat, anchor);
+            return;
+        }
         if (ConversationLoadError != null)
         {
             await RetryOpenChat();
@@ -155,6 +160,8 @@ public partial class ShellViewModel
         foreach (var m in members) _names[m.Id] = m.DisplayName;
         SetChatRole(members.FirstOrDefault(m => m.Id == _me.Id)?.Role ?? "");
         if (!replace) return;
+        IsViewingSearchContext = false;
+        _searchContextMessageId = null;
         Messages.Clear();
         foreach (var m in messages) Messages.Add(MessageMapper.ToItem(m, _me.Id, NameOf));
         RestoreRelays(chat.Id);
@@ -317,6 +324,7 @@ public partial class ShellViewModel
 
     async Task MergeAfter(ChatItem chat, long afterSequence)
     {
+        if (IsViewingSearchContext) { await ReturnToLatestMessages(); return; }
         var gen = _openGen;
         try
         {
@@ -724,6 +732,7 @@ public partial class ShellViewModel
     {
         if (_closed) return;
         CacheEvent(e);
+        RefreshMessageSearch(e);
         switch (e.Type)
         {
             case "followed" when e.ChatId == SelectedChat?.Id:
@@ -837,9 +846,10 @@ public partial class ShellViewModel
             return;
         }
         UpdateChatPreview(chat, message);
-        if (unread && SelectedChat?.Id != chat.Id) chat.Unread = true;
+        if (unread && (SelectedChat?.Id != chat.Id || IsViewingSearchContext)) chat.Unread = true;
         if (SelectedChat?.Id != chat.Id) return;
         var existing = Messages.FirstOrDefault(m => m.Id == message.Id);
+        if (IsViewingSearchContext && existing == null) return;
         if (existing == null)
         {
             var item = MessageMapper.ToItem(message, _me.Id, NameOf);
@@ -868,6 +878,7 @@ public partial class ShellViewModel
 
     void TouchPreview()
     {
+        if (IsViewingSearchContext) { _ = ReloadChats(); return; }
         if (SelectedChat == null) return;
         var last = LastStoredMessage();
         if (last == null)

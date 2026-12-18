@@ -82,6 +82,14 @@ def validate(request):
     if (secret_chats or retention != 30) and request.get('profile') != 'current':
         raise ValueError('Secret Chat options require the current profile')
     source = request.get('asset_source')
+    embeddings = request.get('embeddings_url')
+    if embeddings is not None:
+        if (request.get('profile') != 'current' or not isinstance(embeddings, str) or len(embeddings) > 2048
+                or '\\' in embeddings or any(c.isspace() or ord(c) < 32 for c in embeddings)):
+            raise ValueError('Invalid embeddings URL for this backend profile')
+        url = urlsplit(embeddings)
+        if url.scheme not in ('http', 'https') or not url.hostname or '@' in url.netloc or url.port == 0 or '?' in embeddings or '#' in embeddings:
+            raise ValueError('Embedding service must be a private HTTP(S) URL without credentials, query or fragment')
     if source is not None:
         if (request.get('profile') != 'current' or not isinstance(source, str) or len(source) > 2048
                 or '\\' in source or any(c.isspace() or ord(c) < 32 for c in source)):
@@ -177,6 +185,9 @@ def deploy(request):
         if profile == 'current':
             extra += ['-e', 'MESSENGER_SECRET_CHATS=' + str(request.get('secret_chats', False)).lower(),
                       '-e', 'MESSENGER_SECRET_RETENTION_DAYS=' + str(request.get('secret_retention_days', 30))]
+            extra += ['-e', 'MESSENGER_SEARCH=' + str(bool(request.get('embeddings_url'))).lower()]
+            if request.get('embeddings_url'):
+                extra += ['-e', 'MESSENGER_EMBEDDINGS_URL=' + request['embeddings_url']]
         if request.get('asset_source'):
             extra += ['-e', 'MESSENGER_ASSET_SOURCE=' + request['asset_source']]
         container_id = docker('create', '--name', container, '--label', MANAGED+'=true',

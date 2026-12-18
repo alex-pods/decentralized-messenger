@@ -163,6 +163,7 @@ def main():
     deploy.add_argument('--secret-retention-days', type=int, default=30, metavar='DAYS',
                         help='Keep delivered secret ciphertext for 1–365 days (default: 30)')
     deploy.add_argument('--asset-source', help='HTTPS directory for optional assets (current profile)')
+    deploy.add_argument('--embeddings-url', help='Private embedding service URL reachable from the backend container (current profile)')
     deploy.add_argument('--port', type=int, default=18090, help='Backend TCP port (not the SSH port)')
     deploy.add_argument('--listen', choices=['127.0.0.1', '0.0.0.0'], default='127.0.0.1')
     deploy.add_argument('--path-base', default='', help='Optional proxy prefix, e.g. /api/dev')
@@ -188,11 +189,14 @@ def main():
         parser.error('--secret-retention-days must be between 1 and 365')
     if args.profile != 'current' and (args.secret_chats or args.secret_retention_days != 30):
         parser.error('Secret Chat options require the current profile')
+    if args.embeddings_url and args.profile != 'current':
+        parser.error('--embeddings-url requires the current profile')
     name = args.name or instance_name(args.repo, args.branch)
     request = {'action': 'preflight', 'name': name, 'repo': args.repo, 'branch': args.branch,
                'port': args.port, 'listen': args.listen, 'path_base': args.path_base, 'profile': args.profile,
                'antiflood': args.antiflood, 'asset_source': args.asset_source,
-               'secret_chats': args.secret_chats, 'secret_retention_days': args.secret_retention_days}
+               'secret_chats': args.secret_chats, 'secret_retention_days': args.secret_retention_days,
+               'embeddings_url': args.embeddings_url}
     info = ssh.call(request)
     with tempfile.TemporaryDirectory(prefix='messenger-deploy-') as directory:
         archive, revision = build(args, Path(directory), info['runtime'])

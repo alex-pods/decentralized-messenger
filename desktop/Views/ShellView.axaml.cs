@@ -71,6 +71,13 @@ public partial class ShellView : UserControl
 
     void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 && _vm is { HasChat: true } searchVm)
+        {
+            searchVm.OpenMessageSearchCommand.Execute(null);
+            if (searchVm.Overlay == ShellViewModel.MessageSearchOverlay) MessageSearchPanel.FocusQuery();
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.K && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 &&
             _vm is { OverlayOpen: false } vm)
         {
@@ -222,6 +229,7 @@ public partial class ShellView : UserControl
         if (e.PropertyName == nameof(ShellViewModel.SelectedChat)) CancelAttachmentSaves();
         if (e.PropertyName == nameof(ShellViewModel.AttachmentComposer)) SyncAttachmentComposer();
         if (e.PropertyName == nameof(ShellViewModel.Overlay)) UpdateOverlayLayout();
+        if (e.PropertyName == nameof(ShellViewModel.IsViewingSearchContext)) UpdateLatestMessages();
         if (e.PropertyName is nameof(ShellViewModel.ChatListLoading) or nameof(ShellViewModel.ChatListError))
             UpdateSidebarResults();
         if (e.PropertyName is nameof(ShellViewModel.ShowingPinnedMessages) or nameof(ShellViewModel.Workspace))
@@ -240,6 +248,7 @@ public partial class ShellView : UserControl
                 if (_vm?.OverlayOpen == true)
                 {
                     if (_vm.Overlay == ShellViewModel.ImageComposerOverlay && PhotoComposerPanel.FocusFirstAction()) return;
+                    if (_vm.Overlay == ShellViewModel.MessageSearchOverlay) { MessageSearchPanel.FocusQuery(); return; }
                     if (_vm.Overlay == ShellViewModel.AttachmentComposerOverlay && _attachmentComposeView?.FocusFirstAction() == true) return;
                     var target = _vm.Overlay is "direct" or "group" or "forward"
                         ? OverlaySheet.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(c => c.IsEffectivelyVisible && c.IsEffectivelyEnabled)
@@ -416,6 +425,7 @@ public partial class ShellView : UserControl
             if (vm == null || !ReferenceEquals(vm, _vm) || chatId == null ||
                 vm.SelectedChat?.Id != chatId || generation != _viewportGeneration ||
                 _visiblePage != null || vm.Timeline.Count == 0 || _restoringHistory ||
+                vm.IsViewingSearchContext ||
                 (!force && !_followLatest)) return;
             _scrolling = true;
             try

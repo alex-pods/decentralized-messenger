@@ -40,6 +40,7 @@ public partial class ShellView : UserControl
         AttachedToVisualTree += (_, _) => SyncAttachmentComposer();
         DetachedFromVisualTree += (_, _) => _attachmentComposeView?.Dispose();
         this.FindControl<ListBox>("Log")?.AddHandler(InputElement.PointerPressedEvent, OnLogPressed, RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, DismissEmojiOnOutsidePress, RoutingStrategies.Tunnel);
         ComposerInput.AddHandler(InputElement.KeyDownEvent, OnComposerKeyDown, RoutingStrategies.Tunnel);
         ComposerInput.AddHandler(InputElement.KeyDownEvent, OnComposerPaste, RoutingStrategies.Tunnel);
         AttachedToVisualTree += (_, _) => { AppPreferences.Changed += UpdateSendHint; UpdateSendHint(); };
@@ -93,7 +94,8 @@ public partial class ShellView : UserControl
         }
         if (e.Key == Key.Escape && _vm != null)
         {
-            if (_vm.OverlayOpen) _vm.CloseOverlayCommand.Execute(null);
+            if (EmojiPanel.IsVisible) CloseEmojiPicker();
+            else if (_vm.OverlayOpen) _vm.CloseOverlayCommand.Execute(null);
             else if (_vm.ShowingPinnedMessages) _vm.ClosePinListCommand.Execute(null);
             else if (_vm.Workspace != null) _vm.BackWorkspace();
             else if (_vm.HasComposeHint) _vm.CancelComposeCommand.Execute(null);
@@ -226,6 +228,8 @@ public partial class ShellView : UserControl
 
     void OnShellPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(ShellViewModel.SelectedChat) or nameof(ShellViewModel.Workspace) or nameof(ShellViewModel.OverlayOpen))
+            EmojiPanel.IsVisible = false;
         if (e.PropertyName == nameof(ShellViewModel.SelectedChat)) CancelAttachmentSaves();
         if (e.PropertyName == nameof(ShellViewModel.AttachmentComposer)) SyncAttachmentComposer();
         if (e.PropertyName == nameof(ShellViewModel.Overlay)) UpdateOverlayLayout();
@@ -277,6 +281,7 @@ public partial class ShellView : UserControl
 
     void Hook()
     {
+        EmojiPanel.IsVisible = false;
         CancelSidebarSearch();
         if (_vm != null)
         {

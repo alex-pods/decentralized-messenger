@@ -8,6 +8,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MessengerDesktop;
@@ -66,6 +67,88 @@ void Settle()
     for (var i = 0; i < 30; i++) { Pump(); Thread.Sleep(5); }
 }
 
+void Click(Control target)
+{
+    var point = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window)
+        ?? throw new Exception($"Cannot locate {target.Name ?? target.GetType().Name} in the window");
+    window.MouseDown(point, MouseButton.Left);
+    window.MouseUp(point, MouseButton.Left);
+    Pump();
+}
+
+Button? EmojiChoice() => window.GetVisualDescendants().OfType<Button>()
+    .FirstOrDefault(button => button.IsEffectivelyVisible && Equals(button.Tag, "😀"));
+
+void CheckEmojiPicker()
+{
+    var input = view.FindControl<TextBox>("ComposerInput")!;
+    var pickerButton = view.FindControl<Button>("EmojiButton")!;
+    var savedDraft = vm.Draft;
+    try
+    {
+        const string text = "before placeholder after";
+        var start = text.IndexOf("placeholder", StringComparison.Ordinal);
+        vm.Draft = text;
+        Pump();
+        input.Focus();
+        input.SelectionStart = start;
+        input.SelectionEnd = start + "placeholder".Length;
+        Click(pickerButton);
+        Until(() => EmojiChoice() != null, "emoji picker opens");
+        var tabs = view.FindControl<Panel>("EmojiTabs")!;
+        var keys = view.FindControl<Panel>("EmojiKeys")!;
+        foreach (var tab in tabs.Children.Reverse())
+        {
+            Click(tab);
+            Check(keys.Children.Count > 0 && keys.Children.OfType<Button>().All(key =>
+                key.Tag is string symbol && new MessageItem { Text = symbol }.IsEmojiOnly &&
+                key.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null)),
+                "emoji category loads bundled artwork and renders standalone");
+        }
+        Click(EmojiChoice()!);
+        Until(() => EmojiChoice() == null, "emoji picker closes after selection");
+        Check(vm.Draft == "before 😀 after" && input.Text == vm.Draft,
+            "emoji selection replaces the composer selection and updates the draft");
+
+        Check(input.IsFocused, "picking an emoji returns focus to the composer");
+        const string escapeDraft = "draft survives Escape";
+        vm.Draft = escapeDraft;
+        Pump();
+        Click(pickerButton);
+        Until(() => EmojiChoice() != null, "emoji picker reopens");
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Until(() => EmojiChoice() == null, "Escape dismisses the emoji picker");
+        Check(vm.Draft == escapeDraft && input.Text == escapeDraft, "Escape leaves the draft unchanged");
+    }
+    finally
+    {
+        vm.Draft = savedDraft;
+        Pump();
+    }
+}
+
+void CheckEmojiOnlyMessages()
+{
+    foreach (var text in new[] { "😀", "😀❤️👍", "🧑‍💻 🫶🏽", "🇮🇹", "❤️‍🔥" })
+        Check(new MessageItem { Text = text }.IsEmojiOnly, "large emoji for " + text);
+    foreach (var text in new[] { "hello 😀", "😀❤️👍😀", "   ", "123", "!" })
+        Check(!new MessageItem { Text = text }.IsEmojiOnly, "regular bubble for " + text);
+
+    var item = new MessageItem { Text = "😀" };
+    var notified = false;
+    item.PropertyChanged += (_, args) => notified |= args.PropertyName == nameof(MessageItem.IsEmojiOnly);
+    item.Text = "text";
+    Check(notified && !item.IsEmojiOnly && item.ShowBodyText, "editing emoji into text restores the bubble");
+    item.Text = "😀";
+    Check(item.IsEmojiOnly && !item.ShowBodyText, "editing text into emoji hides the inline copy");
+    item.Attachments = [new AttachmentDto { FileName = "file.txt", FileType = "text/plain" }];
+    Check(!item.IsEmojiOnly && item.ShowBodyText, "emoji captions keep the attachment bubble");
+    item.Attachments = [];
+    item.IsDeleted = true;
+    Check(!item.IsEmojiOnly, "deleted messages do not retain emoji artwork");
+}
+
 static void Check(bool condition, string label)
 {
     if (!condition) throw new Exception(label);
@@ -106,6 +189,8 @@ try
     Check(vm.Messages[0].Sequence == 201 && server.OlderRequests == 0, "opening loads only the latest 50 messages");
     Check(Scroll().Extent.Height - Scroll().Viewport.Height - Scroll().Offset.Y < 2, "opening starts at the bottom");
     Check(!view.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Показать раньше"), "manual history button removed");
+    CheckEmojiOnlyMessages();
+    CheckEmojiPicker();
 
     server.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var selected = vm.Messages[^1];

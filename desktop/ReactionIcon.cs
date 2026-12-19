@@ -12,15 +12,15 @@ public sealed class ReactionIcon : Decorator
 {
     public static readonly StyledProperty<string> EmojiProperty =
         AvaloniaProperty.Register<ReactionIcon, string>(nameof(Emoji), "");
-    // Twelve small bitmaps shared by all chips for the application lifetime.
+    // Lazy asset cache shared by all chips for the application lifetime.
     static readonly Dictionary<string, Bitmap> Images = new();
     public string Emoji { get => GetValue(EmojiProperty); set => SetValue(EmojiProperty, value); }
     static ReactionIcon() => EmojiProperty.Changed.AddClassHandler<ReactionIcon>((icon, _) => icon.Rebuild());
 
     void Rebuild()
     {
-        var normalized = Emoji.Replace("\uFE0F", "");
-        if (ReactionCatalog.Main.Concat(ReactionCatalog.More).Any(e => e.Replace("\uFE0F", "") == normalized))
+        var normalized = EmojiCatalog.AssetKey(Emoji);
+        if (EmojiCatalog.HasArtwork(Emoji))
         {
             if (!Images.TryGetValue(normalized, out var bitmap))
             {

@@ -297,7 +297,7 @@
                               </Border>
                             </Button>
                           </Border>
-                          <Border Grid.Column="2" Classes="bubble" Classes.mine="{Binding Mine}" Classes.continuation="{Binding !StartsRun}" Padding="10,6" MinWidth="54">
+                          <Border Grid.Column="2" Classes="bubble" Classes.emojiOnly="{Binding IsEmojiOnly}" Classes.mine="{Binding Mine}" Classes.continuation="{Binding !StartsRun}" Padding="10,6" MinWidth="54">
                             <StackPanel Spacing="4" MaxWidth="502">
                               <Button Classes="authorName" Click="OnSenderProfileClick" HorizontalAlignment="Left" Padding="0" MinHeight="20" ToolTip.Tip="Открыть профиль">
                                 <Button.IsVisible><MultiBinding Converter="{x:Static BoolConverters.And}"><Binding Path="!Mine"/><Binding Path="StartsRun"/><Binding Path="DataContext.IsGroup" ElementName="Root"/></MultiBinding></Button.IsVisible>
@@ -311,8 +311,10 @@
                                   <TextBlock Text="{Binding Reply}" FontSize="13" Foreground="{DynamicResource QuoteTextBrush}" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
                               </Button>
+                              <local:EmojiStrip Symbols="{Binding StandaloneEmoji}" IsVisible="{Binding IsEmojiOnly}"
+                                                HorizontalAlignment="{Binding Mine, Converter={StaticResource Align}}"/>
                               <local:MessageTextPanel>
-                                <TextBlock Text="{Binding DisplayText}" IsVisible="{Binding HasDisplayText}" FontSize="15" LineHeight="21" TextWrapping="Wrap" Classes.deleted="{Binding IsDeleted}"/>
+                                <TextBlock Text="{Binding DisplayText}" IsVisible="{Binding ShowBodyText}" FontSize="15" LineHeight="21" TextWrapping="Wrap" Classes.deleted="{Binding IsDeleted}"/>
                                 <TextBlock Text="{Binding VisibleMeta}" IsVisible="{Binding VisibleMeta, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
                                            ToolTip.Tip="{Binding Meta}" Classes="caption" FontSize="11" TextWrapping="Wrap"/>
                               </local:MessageTextPanel>
@@ -396,19 +398,37 @@
             <TextBlock Text="{Binding DraftLengthHint}" IsVisible="{Binding HasDraftLengthHint}" Classes="caption" Margin="0,0,16,0" HorizontalAlignment="Right"/>
             <Border x:Name="ConversationComposer" Classes="composer" DragDrop.AllowDrop="True"
                     DragDrop.DragOver="OnComposerDragOver" DragDrop.Drop="OnComposerDrop">
-              <Grid ColumnDefinitions="Auto,*,Auto">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                 <Button x:Name="AttachImagesButton" Classes="icon" Width="36" Height="36" VerticalAlignment="Bottom"
                         ToolTip.Tip="Прикрепить вложение" AutomationProperties.Name="Прикрепить вложение"
                         Click="OnAttachClick" IsEnabled="{Binding CanOpenImageComposer}">
                   <local:Glyph Data="{StaticResource IcPaperclip}" Width="19" Height="19"/>
                 </Button>
-                <TextBox x:Name="ComposerInput" Grid.Column="1" Classes="bare" Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="156" Watermark="{Binding ComposerWatermark}" AutomationProperties.Name="Сообщение"/>
-                <Button x:Name="SendButton" Grid.Column="2" Classes="send" VerticalAlignment="Bottom" Margin="5,0,0,0" AutomationProperties.Name="Отправить" Command="{Binding SendCommand}" IsEnabled="{Binding CanSendDraft}">
+                <TextBox x:Name="ComposerInput" ClearSelectionOnLostFocus="False" Grid.Column="1" Classes="bare" Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="156" Watermark="{Binding ComposerWatermark}" AutomationProperties.Name="Сообщение"/>
+                <Button x:Name="EmojiButton" Grid.Column="2" Classes="icon" Width="36" Height="36" VerticalAlignment="Bottom"
+                        Click="OnEmojiButtonClick" ToolTip.Tip="Эмодзи" AutomationProperties.Name="Эмодзи">
+                  <local:Glyph Data="{StaticResource IcSmile}" Width="21" Height="21"/>
+                </Button>
+                <Button x:Name="SendButton" Grid.Column="3" Classes="send" VerticalAlignment="Bottom" Margin="5,0,0,0" AutomationProperties.Name="Отправить" Command="{Binding SendCommand}" IsEnabled="{Binding CanSendDraft}">
                   <local:Glyph Data="{StaticResource IcSend}" Width="18" Height="18" StrokeWidth="2.2"/>
                 </Button>
               </Grid>
             </Border>
           </StackPanel>
+          <Border x:Name="EmojiPanel" Grid.Row="1" IsVisible="False" VerticalAlignment="Bottom" HorizontalAlignment="Right"
+                  Margin="10,6,14,6" Padding="10" CornerRadius="16" Width="342"
+                  Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                  BoxShadow="0 4 16 0 #29000000" KeyboardNavigation.TabNavigation="Cycle">
+            <Grid RowDefinitions="Auto,*,Auto">
+              <TextBlock x:Name="EmojiHeading" Margin="6,2,6,8" FontWeight="SemiBold"/>
+              <ScrollViewer Grid.Row="1" x:Name="EmojiScroll" HorizontalScrollBarVisibility="Disabled">
+                <UniformGrid x:Name="EmojiKeys" Columns="8"/>
+              </ScrollViewer>
+              <Border Grid.Row="2" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,6,0,0" Margin="0,6,0,0">
+                <UniformGrid x:Name="EmojiTabs" Rows="1"/>
+              </Border>
+            </Grid>
+          </Border>
         </Grid>
         <Border x:Name="WorkspaceFrame" IsVisible="False" Background="{DynamicResource RaisedBrush}"
                 BorderBrush="{DynamicResource LineBrush}" HorizontalAlignment="Stretch" ClipToBounds="True">

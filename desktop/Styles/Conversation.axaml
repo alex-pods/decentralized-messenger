@@ -53,6 +53,13 @@
   <Style Selector="Border.bubble.mine.continuation">
     <Setter Property="CornerRadius" Value="10,4,4,10"/>
   </Style>
+  <Style Selector="Border.bubble.emojiOnly">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+  </Style>
+  <Style Selector="Button.currentEmojiGroup">
+    <Setter Property="Background" Value="{DynamicResource SelectionFill}"/>
+  </Style>
   <Style Selector="Grid.messageLine">
     <Setter Property="Margin" Value="0,1,0,1"/>
   </Style>

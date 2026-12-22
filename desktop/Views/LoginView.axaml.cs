@@ -48,6 +48,12 @@ public partial class LoginView : UserControl
             }, DispatcherPriority.Loaded);
     }
 
+    async void OpenReplication(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is Window owner)
+            await new Dialogs.ReplicationWindow(ServerBox.Text ?? "").ShowDialog(owner);
+    }
+
     void OnLoginKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;

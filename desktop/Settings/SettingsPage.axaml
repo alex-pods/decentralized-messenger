@@ -65,7 +65,19 @@
         </StackPanel>
         <Border Classes="workspaceDivider"/>
         <Expander Header="Сервер" Classes="workspaceDisclosure" HorizontalAlignment="Stretch">
-          <SelectableTextBlock Text="{Binding ServerLabel}" Classes="caption" Margin="8,4" TextWrapping="Wrap"/>
+          <StackPanel Spacing="6">
+            <SelectableTextBlock Text="{Binding ServerLabel}" Classes="caption" Margin="8,4" TextWrapping="Wrap"/>
+            <Button x:Name="Replication" Classes="workspaceRow" AutomationProperties.Name="Репликация сервера">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <local:Glyph Data="{StaticResource IcServer}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <StackPanel Grid.Column="1" Spacing="3">
+                  <TextBlock Text="Репликация" FontWeight="Medium"/>
+                  <TextBlock Text="Управление резервными серверами" Classes="caption" TextWrapping="Wrap"/>
+                </StackPanel>
+                <local:Glyph Grid.Column="2" Data="{StaticResource IcChevronRight}" Width="16" Height="16" VerticalAlignment="Center"/>
+              </Grid>
+            </Button>
+          </StackPanel>
         </Expander>
       </StackPanel>
     </ScrollViewer>

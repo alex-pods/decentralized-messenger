@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -7,23 +8,25 @@ using System.Text.RegularExpressions;
 namespace MessengerDesktop.SelfHosting;
 
 internal sealed record DeployTarget(string Host, int SshPort, string? Key, string? AuthMode, string Secret,
-    string Name, int Port, string Address, bool Sudo)
+    string Name, string PublicHost, bool Sudo)
 {
-    internal string PathBase => new Uri(Address).AbsolutePath.TrimEnd('/');
+    internal string Address => new UriBuilder("https", PublicHost) { Path = "/api/" + Name }.Uri.AbsoluteUri;
 }
 
 internal static class DeployTool
 {
-    internal static async Task<JsonElement> Run(DeployTarget target, bool checkOnly)
+    internal static async Task<JsonElement> Run(DeployTarget target)
     {
         if (!Regex.IsMatch(target.Host, @"\A(?:[A-Za-z0-9][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9_.-]*\z"))
             throw new ArgumentException("Укажите SSH-алиас или адрес в формате user@host.");
         if (!Regex.IsMatch(target.Name, @"\A[a-z][a-z0-9-]{0,47}\z"))
             throw new ArgumentException("Имя инстанса должно начинаться с латинской буквы. Допустимы строчные буквы, цифры и дефис.");
-        if (target.SshPort is < 1 or > 65535 || target.Port is < 1024 or > 65535)
-            throw new ArgumentException("Проверьте порты SSH и бэкенда.");
-        if (!Regex.IsMatch(target.PathBase, @"\A(?:/[A-Za-z0-9_-]+)*\z"))
-            throw new ArgumentException("Путь API может содержать латинские буквы, цифры, дефис и подчёркивание.");
+        if (target.SshPort is < 1 or > 65535)
+            throw new ArgumentException("Порт SSH должен быть от 1 до 65535.");
+        if (target.PublicHost.Length > 253 || target.PublicHost.Contains('%') ||
+            (!IPAddress.TryParse(target.PublicHost, out _) &&
+             !Regex.IsMatch(target.PublicHost, @"\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\z")))
+            throw new ArgumentException("Укажите публичный IP или домен сервера.");
         if (target.AuthMode != null && (!target.Host.Contains('@') || target.Secret.Length == 0))
             throw new ArgumentException("Укажите user@host и пароль или парольную фразу.");
         var start = new ProcessStartInfo
@@ -43,8 +46,8 @@ internal static class DeployTool
         if (target.Key != null) Add("--key", target.Key);
         if (target.AuthMode != null) Add("--secret-stdin", target.AuthMode);
         if (target.Sudo) Add("--sudo");
-        Add("deploy", "--branch", "dev", "--name", target.Name, "--port", target.Port.ToString(CultureInfo.InvariantCulture),
-            "--path-base", target.PathBase, "--secret-chats", checkOnly ? "--check-only" : "--accept-build");
+        Add("deploy", "--branch", "dev", "--name", target.Name, "--public-host", target.PublicHost,
+            "--install-runtime", "--secret-chats", "--accept-build");
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Не удалось запустить deploy.py.");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
@@ -62,10 +65,10 @@ internal static class DeployTool
         return JsonSerializer.Deserialize<JsonElement>(result[prefix.Length..]);
     }
 
-    internal static async Task VerifyApi(string address, string fingerprint)
+    internal static async Task VerifyApi(string address, string fingerprint, CancellationToken cancellationToken)
     {
         using var api = new MessengerClient(address, expectedFingerprint: fingerprint);
-        var health = await api.Send<JsonElement>(HttpMethod.Get, "health", null, CancellationToken.None);
+        var health = await api.Send<JsonElement>(HttpMethod.Get, "health", null, cancellationToken);
         if (!health.TryGetProperty("status", out var status) || status.GetString() != "ok")
             throw new InvalidOperationException("Бэкенд не прошёл проверку по адресу API.");
     }

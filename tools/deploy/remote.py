@@ -5,6 +5,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
@@ -12,6 +13,7 @@ import tempfile
 import time
 import urllib.request
 from urllib.parse import urlsplit
+import public_https
 
 MANAGED = 'io.messenger.deploy'
 SOURCE = 'io.messenger.source'
@@ -98,9 +100,15 @@ def validate(request):
         if url.scheme != 'https' or not url.hostname or '@' in url.netloc or url.port == 0 or '?' in source or '#' in source:
             raise ValueError('Asset source must be an HTTPS directory URL')
     if request['action'] in ['preflight', 'deploy']:
-        if type(request.get('port')) is not int or not 1024 <= request['port'] <= 65535: raise ValueError('Invalid API port')
+        host = request.get('public_host')
+        port = request.get('port')
+        if type(port) is not int or not (1024 <= port <= 65535 or (port == 0 and host)):
+            raise ValueError('Invalid API port')
         if request.get('listen') not in ['127.0.0.1', '0.0.0.0']: raise ValueError('Invalid bind address')
         if not re.fullmatch(r'(?:/[A-Za-z0-9_-]+)*', request.get('path_base', '')): raise ValueError('Invalid path base')
+        if host is not None and (not public_https.valid_host(host) or request.get('profile') != 'current'
+                                 or request['listen'] != '127.0.0.1' or not request['path_base']):
+            raise ValueError('Automatic HTTPS requires a public IP or domain, the current profile, loopback and an API path')
     if request['action'] == 'deploy':
         if not re.fullmatch('[0-9a-f]{40}', request.get('revision', '')): raise ValueError('Invalid revision')
         if not re.fullmatch('[0-9a-f]{64}', request.get('sha256', '')): raise ValueError('Invalid digest')
@@ -118,6 +126,8 @@ def preflight(request):
         raise ValueError('A Linux x64/arm64 Docker server is required')
     if inspect('container', 'messenger-' + request['name']): raise ValueError('Container already exists; remove it before deploy')
     if shutil.disk_usage('/tmp').free < 256 * 1024 ** 2: raise ValueError('Need 256 MiB free plus Docker image storage')
+    if request.get('public_host'):
+        public_https.check(request['name'], request['public_host'], inspect)
     arch = 'x64' if info['Architecture'] == 'x86_64' else 'arm64'
     return {'runtime': ('linux-musl-' if request.get('profile') == 'v2' else 'linux-') + arch}
 
@@ -190,6 +200,12 @@ def deploy(request):
                 extra += ['-e', 'MESSENGER_EMBEDDINGS_URL=' + request['embeddings_url']]
         if request.get('asset_source'):
             extra += ['-e', 'MESSENGER_ASSET_SOURCE=' + request['asset_source']]
+        if request.get('public_host'):
+            extra += ['--label', public_https.LABEL + '=' + request['public_host']]
+        if not request['port']:
+            with socket.socket() as reservation:
+                reservation.bind(('127.0.0.1', 0))
+                request = {**request, 'port': reservation.getsockname()[1]}
         container_id = docker('create', '--name', container, '--label', MANAGED+'=true',
             '--label', SOURCE+'='+source, '--restart', 'unless-stopped', '--read-only',
             '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '128',
@@ -214,6 +230,10 @@ def deploy(request):
                     result['fingerprint'] = hashlib.sha256(base64.b64decode(json.load(response)['public_key'], validate=True)).hexdigest()
             except (OSError, ValueError, KeyError, TypeError):
                 pass  # Older current-profile revisions may not expose server identity.
+        if request.get('public_host'):
+            if not result.get('fingerprint'):
+                raise ValueError('The backend did not provide its server identity.')
+            result['public_url'] = public_https.publish(request, docker, inspect, MANAGED)
         return result
     except Exception:
         if container_id: docker('rm', '-f', container_id, stdout=subprocess.DEVNULL)
@@ -239,6 +259,8 @@ def dispatch(request):
     if action == 'status': return {'name':name,'state': current['State'] if current else 'absent', 'data_retained': bool(inspect('volume',volume))}
     if action == 'remove':
         data = inspect('volume',volume)  # Validate ownership before removing anything.
+        if not current or (current.get('Config', {}).get('Labels') or {}).get(public_https.LABEL):
+            public_https.remove(name, request.get('purge_data', False), docker, inspect)
         images = docker('image','ls','--filter','label='+MANAGED+'=true','--filter','label='+INSTANCE+'='+name,
                         '--format','{{.Repository}}:{{.Tag}}', capture_output=True).stdout.splitlines()
         if current: docker('rm','-f',current['Id'],stdout=subprocess.DEVNULL)
@@ -250,7 +272,25 @@ def dispatch(request):
     if action == 'logs':
         result = docker('logs','--tail','80',container,capture_output=True)
         return {'name':name,'logs':result.stdout+result.stderr}
-    docker(action,container,stdout=subprocess.DEVNULL)
+    if (current.get('Config', {}).get('Labels') or {}).get(public_https.LABEL):
+        proxy = inspect('container', public_https.proxy_names(name)[0])
+        if action == 'stop' and proxy:
+            docker('stop', proxy['Id'], stdout=subprocess.DEVNULL)
+        if action == 'start':
+            if not proxy:
+                raise ValueError('The HTTPS proxy for this instance is missing.')
+            if not proxy['State']['Running']:
+                public_https.check_ports()
+        docker(action, container, stdout=subprocess.DEVNULL)
+        if action == 'start' and not proxy['State']['Running']:
+            try:
+                docker('start', proxy['Id'], stdout=subprocess.DEVNULL)
+            except Exception:
+                if not current['State']['Running']:
+                    docker('stop', container, stdout=subprocess.DEVNULL)
+                raise
+    else:
+        docker(action, container, stdout=subprocess.DEVNULL)
     return {'name':name,'status':action,'data_retained':True}
 
 

@@ -23,6 +23,8 @@ public partial class ShellViewModel : ObservableObject
     private readonly object _avatarLoadsGate = new();
     private readonly Dictionary<string, Task<byte[]?>> _avatarLoads = new();
     private readonly ConcurrentDictionary<string, int> _avatarVersions = new();
+    private readonly Dictionary<string, Bitmap?> _senderAvatars = new();
+    private readonly HashSet<string> _senderAvatarPending = new();
     private ProfileDto _me;
     private string _myRole = "";
     private readonly List<PinItem> _pins = new();
@@ -291,6 +293,9 @@ public partial class ShellViewModel : ObservableObject
         Timeline.Clear();
         _activity.Clear();
         DisposeItems(Messages);
+        foreach (var bitmap in _senderAvatars.Values) bitmap?.Dispose();
+        _senderAvatars.Clear();
+        _senderAvatarPending.Clear();
         PinList.Clear();
         Avatar = null;
         SetDraftAvatar(null);
@@ -359,11 +364,44 @@ public partial class ShellViewModel : ObservableObject
         }
     }
 
+    void EnsureMessageAvatars()
+    {
+        if (!IsGroup) return;
+        foreach (var message in Messages)
+        {
+            if (message.Mine || string.IsNullOrEmpty(message.SenderId)) continue;
+            if (_senderAvatars.TryGetValue(message.SenderId, out var cached))
+            {
+                if (!ReferenceEquals(message.Avatar, cached)) message.Avatar = cached;
+                continue;
+            }
+            if (_senderAvatarPending.Add(message.SenderId))
+                _ = LoadSenderAvatar(message.SenderId);
+        }
+    }
+
+    async Task LoadSenderAvatar(string userId)
+    {
+        try { await LoadAvatar(userId, bytes => SetSenderAvatar(userId, bytes)); }
+        finally { await Ui(() => _senderAvatarPending.Remove(userId)); }
+    }
+
+    void SetSenderAvatar(string userId, byte[]? bytes)
+    {
+        _senderAvatars.TryGetValue(userId, out var previous);
+        var next = CreateAvatar(bytes);
+        _senderAvatars[userId] = next;
+        foreach (var message in Messages.Where(m => !m.Mine && m.SenderId == userId))
+            message.Avatar = next;
+        previous?.Dispose();
+    }
+
     void RefreshAvatar(string userId, byte[]? bytes)
     {
         foreach (var chat in Chats.Where(c => c.AvatarUserId == userId)) chat.Avatar = CreateAvatar(bytes);
         foreach (var user in SearchResults.Concat(GroupDraft).Where(u => u.Id == userId)) user.Avatar = CreateAvatar(bytes);
         foreach (var member in Members.Where(m => m.Id == userId)) member.Avatar = CreateAvatar(bytes);
+        SetSenderAvatar(userId, bytes);
         if (userId == _me.Id) Avatar = CreateAvatar(bytes);
     }
 
@@ -371,6 +409,7 @@ public partial class ShellViewModel : ObservableObject
     {
         _avatarVersions.AddOrUpdate(userId, 1, (_, version) => version + 1);
         lock (_avatarLoadsGate) _avatarLoads.Remove(userId);
+        _senderAvatarPending.Remove(userId);
     }
 
     static Bitmap? CreateAvatar(byte[]? bytes)

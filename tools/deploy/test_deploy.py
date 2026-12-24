@@ -131,4 +131,53 @@ class DeployTests(unittest.TestCase):
                 self.assertFalse(any(c[:2]==('volume','rm') for c in calls))
 
 
+class PublicHttpsTests(unittest.TestCase):
+    def request(self, host):
+        return {'action': 'preflight', 'name': 'test', 'port': 0, 'listen': '127.0.0.1',
+                'path_base': '/api/test', 'profile': 'current', 'public_host': host}
+
+    def test_public_host_validation(self):
+        for host in ['chat.example.org', '93.184.216.34', '2606:4700::1111']:
+            with self.subTest(host=host):
+                remote.validate(self.request(host))
+        for host in ['127.0.0.1', '192.168.10.2', '::1', 'fe80::1%eth0', 'localhost',
+                     'chat.internal', 'chat.example.org\nrespond 200', 'https://chat.example.org', 'chat.example.org:443']:
+            with self.subTest(host=host), self.assertRaises(ValueError):
+                remote.validate(self.request(host))
+        with self.assertRaises(ValueError):
+            remote.validate({**self.request('chat.example.org'), 'listen': '0.0.0.0'})
+
+    def test_ip_uses_public_acme_and_handles_clients_without_sni(self):
+        https = remote.public_https
+        ip = https.configuration('2606:4700::1111', 53678, '/api/test')
+        domain = https.configuration('chat.example.org', 53678, '/api/test')
+        self.assertIn('default_sni 2606:4700::1111', ip)
+        self.assertIn('https://[2606:4700::1111]', ip)
+        self.assertIn('profile shortlived', ip)
+        self.assertNotIn('default_sni', domain)
+        self.assertIn('handle /api/test/*', domain)
+        self.assertIn('reverse_proxy 127.0.0.1:53678', domain)
+
+    def test_busy_port_rejected_before_deploy(self):
+        https = remote.public_https
+        with patch.object(https, 'port_available', side_effect=lambda port: port != 443):
+            with self.assertRaisesRegex(ValueError, 'Busy: 443'):
+                https.check('test', 'chat.example.org', lambda *_: None)
+
+    def test_proxy_start_failure_does_not_remove_existing_certificate_volume(self):
+        https = remote.public_https
+        request = {**self.request('chat.example.org'), 'port': 53678}
+        with patch.object(remote, 'docker') as docker:
+            docker.return_value.stdout = 'new-proxy'
+            def execute(*args, **kwargs):
+                if args[0] == 'start':
+                    raise ValueError('start failed')
+                return docker.return_value
+            docker.side_effect = execute
+            with self.assertRaisesRegex(ValueError, 'start failed'):
+                https.publish(request, docker, lambda *_: {'Labels': {https.LABEL: 'chat.example.org'}}, remote.MANAGED)
+            self.assertIn(('rm', '-f', 'new-proxy'), [call.args for call in docker.call_args_list])
+            self.assertNotIn(('volume', 'rm', 'messenger_https_test_certs'), [call.args for call in docker.call_args_list])
+
+
 if __name__=='__main__': unittest.main()

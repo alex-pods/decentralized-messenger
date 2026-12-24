@@ -17,14 +17,14 @@ internal sealed class SelfHostingWindow : Window
     readonly TextBox _secret = new() { PasswordChar = '●' };
     readonly ComboBox _auth = new() { ItemsSource = new[] { "SSH config / агент", "Приватный ключ", "Пароль SSH" }, SelectedIndex = 0 };
     readonly TextBox _name = new() { Text = "my-server" };
-    readonly TextBox _port = new() { Text = "18090" };
-    readonly TextBox _address = new() { Watermark = "https://example.org/api/messenger" };
+    readonly TextBox _publicHost = new() { Watermark = "Как в адресе SSH" };
     readonly CheckBox _sudo = new() { Content = "Использовать sudo без пароля" };
-    readonly Button _check = new() { Content = "Проверить SSH", Classes = { "secondaryAction" } };
-    readonly Button _deploy = new() { Content = "Развернуть", Classes = { "primary" }, IsEnabled = false };
+    readonly Button _deploy = new() { Content = "Развернуть", Classes = { "primary" } };
     readonly Button _register = new() { Content = "Создать аккаунт", Classes = { "primary" }, IsVisible = false };
+    readonly Button _copy = new() { Content = "Скопировать адрес", Classes = { "secondaryAction" }, IsVisible = false };
     readonly SelectableTextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Classes = { "secondary" } };
     string? _fingerprint;
+    string? _publishedAddress;
     bool _busy;
 
     internal SelfHostingWindow()
@@ -52,24 +52,27 @@ internal sealed class SelfHostingWindow : Window
         UpdateAuth();
         _fields.Children.Add(_sudo);
         Add("Имя инстанса", _name);
-        Add("Порт Docker на сервере", _port);
-        Add("HTTPS-адрес API", _address);
+        Add("Публичный IP или домен", _publicHost);
         _fields.Children.Add(new TextBlock
         {
-            Text = "HTTPS-прокси должен направлять этот путь на указанный порт сервера. Разворачивается текущий dev.",
+            Text = "Для HTTPS откройте порты 80 и 443. На Ubuntu и Debian Docker установится автоматически.",
             Classes = { "secondary" }, TextWrapping = TextWrapping.Wrap
         });
-        foreach (var input in new[] { _host, _sshPort, _key, _secret, _name, _port, _address })
+        foreach (var input in new[] { _host, _sshPort, _key, _secret, _name, _publicHost })
             input.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) InvalidateCheck(); };
         _auth.SelectionChanged += (_, _) => InvalidateCheck();
         _sudo.IsCheckedChanged += (_, _) => InvalidateCheck();
-        _check.Click += async (_, _) => await Run(true);
-        _deploy.Click += async (_, _) => await Run(false);
-        _register.Click += (_, _) => Close(_address.Text!.Trim());
+        _deploy.Click += async (_, _) => await Run();
+        _register.Click += (_, _) => Close(_publishedAddress);
+        _copy.Click += async (_, _) =>
+        {
+            if (Clipboard is { } clipboard && _publishedAddress is { } address)
+                await clipboard.SetTextAsync(address);
+        };
         Closing += (_, e) => e.Cancel = _busy;
         Closed += (_, _) => _secret.Clear();
-        foreach (var button in new[] { _check, _deploy, _register }) button.Margin = new Thickness(0, 0, 8, 4);
-        var actions = new WrapPanel { Children = { _check, _deploy, _register } };
+        foreach (var button in new[] { _deploy, _register, _copy }) button.Margin = new Thickness(0, 0, 8, 4);
+        var actions = new WrapPanel { Children = { _deploy, _register, _copy } };
         var feedback = new ScrollViewer
         {
             MaxHeight = 95, Content = _status,
@@ -104,65 +107,86 @@ internal sealed class SelfHostingWindow : Window
     void InvalidateCheck()
     {
         if (_busy) return;
-        _deploy.IsEnabled = false;
         _status.Text = "";
     }
 
     DeployTarget Target()
     {
-        if (!int.TryParse(_sshPort.Text, out var sshPort) || !int.TryParse(_port.Text, out var port))
-            throw new ArgumentException("Введите номера портов.");
-        var address = MessengerClient.NormalizeServerAddress(_address.Text ?? "");
+        if (!int.TryParse(_sshPort.Text, out var sshPort))
+            throw new ArgumentException("Введите порт SSH.");
+        var host = _host.Text?.Trim() ?? "";
+        var publicHost = string.IsNullOrWhiteSpace(_publicHost.Text) ? host.Split('@')[^1] : _publicHost.Text.Trim();
         var key = _auth.SelectedIndex == 1 ? _key.Text?.Trim() : null;
         if (_auth.SelectedIndex == 1 && (string.IsNullOrWhiteSpace(key) || !File.Exists(key)))
             throw new ArgumentException("Выберите файл приватного ключа.");
         var secret = _auth.SelectedIndex == 0 ? "" : _secret.Text ?? "";
         var mode = _auth.SelectedIndex == 2 ? "password" : secret.Length > 0 ? "passphrase" : null;
-        return new(_host.Text?.Trim() ?? "", sshPort, key, mode, secret, _name.Text?.Trim() ?? "",
-            port, address, _sudo.IsChecked == true);
+        return new(host, sshPort, key, mode, secret, _name.Text?.Trim() ?? "",
+            publicHost.ToLowerInvariant(), _sudo.IsChecked == true);
     }
 
-    async Task Run(bool checkOnly)
+    async Task Run()
     {
         _busy = true;
-        _fields.IsEnabled = _check.IsEnabled = _deploy.IsEnabled = false;
-        _status.Text = checkOnly ? "Проверяем SSH и Docker…" : "Собираем и запускаем бэкенд…";
+        _fields.IsEnabled = _deploy.IsEnabled = false;
+        _status.Text = _fingerprint != null
+            ? "Проверяем HTTPS…" : "Проверяем SSH и Docker, затем запускаем бэкенд…";
         try
         {
-            var target = Target();
-            if (checkOnly)
-            {
-                await DeployTool.Run(target, true);
-                _status.Text = "SSH и Docker готовы к развёртыванию.";
-                _deploy.IsEnabled = true;
-                return;
-            }
             if (_fingerprint == null)
             {
-                var result = await DeployTool.Run(target, false);
+                var target = Target();
+                var result = await DeployTool.Run(target);
                 _fingerprint = result.TryGetProperty("fingerprint", out var fingerprint) ? fingerprint.GetString() : null;
                 if (_fingerprint == null)
                     throw new InvalidOperationException("Контейнер запущен, но утилита не получила ключ бэкенда.");
+                _publishedAddress = target.Address;
                 _secret.Clear();
                 _deploy.Content = "Проверить HTTPS";
             }
-            await DeployTool.VerifyApi(target.Address, _fingerprint);
-            _status.Text = "Сервер готов. Можно создать аккаунт.";
-            _register.IsVisible = true;
+            _status.Text = "Ожидаем сертификат HTTPS…";
+            await WaitForHttps(_publishedAddress!, _fingerprint);
+            _status.Text = _publishedAddress;
+            _deploy.IsVisible = false;
+            _register.IsVisible = _copy.IsVisible = true;
         }
         catch (Exception ex)
         {
             _status.Text = ex is System.ComponentModel.Win32Exception
                 ? "Не удалось запустить Python. Установите Python 3 и добавьте его в PATH."
-                : _fingerprint != null
-                ? "Контейнер работает. Проверьте настройку HTTPS-прокси и повторите проверку.\n" + ex.Message
                 : ex.Message;
-            _deploy.IsEnabled = _fingerprint != null || !checkOnly;
+            _deploy.IsEnabled = true;
         }
         finally
         {
             _busy = false;
-            _fields.IsEnabled = _check.IsEnabled = _fingerprint == null;
+            _fields.IsEnabled = _fingerprint == null;
+            if (_fingerprint == null) _deploy.IsEnabled = true;
+        }
+    }
+
+    static async Task WaitForHttps(string address, string fingerprint)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        try
+        {
+            while (true)
+            {
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+                attempt.CancelAfter(TimeSpan.FromSeconds(6));
+                try
+                {
+                    await DeployTool.VerifyApi(address, fingerprint, attempt.Token);
+                    return;
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode == null || (int)ex.StatusCode.Value >= 500) { }
+                catch (OperationCanceledException) when (!deadline.IsCancellationRequested) { }
+                await Task.Delay(TimeSpan.FromSeconds(2), deadline.Token);
+            }
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            throw new InvalidOperationException("HTTPS пока недоступен. Проверьте публичный адрес и доступность портов 80 и 443, затем повторите проверку.");
         }
     }
 }

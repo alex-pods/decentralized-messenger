@@ -7,6 +7,14 @@ umask 077
 if [ "$APP_DLL" = Messenger.Api.dll ] && [ -z "${MESSENGER_KEY:-}" ]; then
     key_path="${MESSENGER_KEY_FILE:-/state/app.key}"
     if [ ! -e "$key_path" ]; then
+        database=${Db:-/state/messenger.db}
+        role=${MESSENGER_REPLICATION_ROLE:-standalone}
+        if [ -e "$database.replication.json" ] || [ -d "$database.replica" ] ||
+           { [ -n "${MESSENGER_REPLICATION_ADMIN_TOKEN:-}" ] && [ -e "$database" ]; } ||
+           { [ "$role" != standalone ] && { [ "$role" != primary ] || [ -e "$database" ]; }; }; then
+            echo "Provision the original replication keys in the state volume first" >&2
+            exit 1
+        fi
         temporary_key=$(mktemp "${key_path}.XXXXXX")
         trap 'rm -f "$temporary_key"' EXIT HUP INT TERM
         head -c 32 /dev/urandom > "$temporary_key"

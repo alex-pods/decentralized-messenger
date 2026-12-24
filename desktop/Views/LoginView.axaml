@@ -98,6 +98,8 @@
             <Button Classes="secondary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                     IsVisible="{Binding CanRestoreSaved}" IsEnabled="{Binding !Busy}"
                     Command="{Binding RestoreSavedCommand}" Content="Подключить сохранённый аккаунт"/>
+            <Button Classes="link" Content="Репликация сервера" Click="OpenReplication"
+                    IsEnabled="{Binding !Busy}" Margin="0,4,0,0" HorizontalAlignment="Center"/>
           </StackPanel>
         </StackPanel>
       </Border>

@@ -55,6 +55,11 @@ public sealed partial class SettingsPage : UserControl
                 AppPreferences.Update(p => p with { TranslationTargetLanguage = language.Code });
         };
         Appearance.Click += (_, _) => vm.NavigateWorkspace(WorkspacePage.Appearance);
+        Replication.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this) is Window owner)
+                await new Views.Dialogs.ReplicationWindow(vm.ThemeApi.ServerBase).ShowDialog(owner);
+        };
     }
 
     void ShowSaveStatus() => SaveStatus.Text = AppPreferences.SaveError;

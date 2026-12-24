@@ -72,6 +72,8 @@ public partial class MessageItem : TimelineItem
     public string SenderId { get; init; } = "";
     public string SenderName { get; init; } = "";
     public bool Mine { get; init; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasAvatar))] private Bitmap? _avatar;
+    public bool HasAvatar => Avatar is not null;
     public bool IsRelayed { get; init; }
     [NotifyPropertyChangedFor(nameof(StandaloneEmoji), nameof(IsEmojiOnly), nameof(ShowBodyText))]
     [ObservableProperty, NotifyPropertyChangedFor(nameof(DisplayText)), NotifyPropertyChangedFor(nameof(HasDisplayText))] private string _text = "";

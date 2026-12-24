@@ -292,8 +292,11 @@
                             <Button Classes="messageAvatar" IsVisible="{Binding StartsRun}" Click="OnSenderProfileClick"
                                     Cursor="Hand" ToolTip.Tip="{Binding SenderName}"
                                     AutomationProperties.Name="{Binding SenderName, StringFormat='Открыть профиль: {0}'}">
-                              <Border CornerRadius="15" Background="{Binding SenderId, Converter={StaticResource AvatarBrush}}">
-                                <TextBlock Classes="avatarText" Text="{Binding SenderName, Converter={StaticResource Initial}}" FontSize="12"/>
+                              <Border CornerRadius="15" ClipToBounds="True" Background="{Binding SenderId, Converter={StaticResource AvatarBrush}}">
+                                <Panel>
+                                  <Image Source="{Binding Avatar}" Stretch="UniformToFill" IsVisible="{Binding HasAvatar}"/>
+                                  <TextBlock Classes="avatarText" Text="{Binding SenderName, Converter={StaticResource Initial}}" FontSize="12" IsVisible="{Binding !HasAvatar}"/>
+                                </Panel>
                               </Border>
                             </Button>
                           </Border>

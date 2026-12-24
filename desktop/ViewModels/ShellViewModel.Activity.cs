@@ -85,6 +85,7 @@ public partial class ShellViewModel
     {
         _timelineUpdateQueued = false;
         UpdateReplyPreviews();
+        EnsureMessageAvatars();
         var sorted = MergeTimeline(Messages, _activity.Values);
         GroupTimeline(sorted);
 

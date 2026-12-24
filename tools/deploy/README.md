@@ -25,21 +25,30 @@ Swagger в текущем бэкенде отсутствует; готовно�
 
 ## Развёртывание выбранной ветки по SSH
 
-В Desktop откройте «Аккаунты» → «Развернуть свой сервер». Укажите SSH-адрес,
-имя инстанса, порт Docker и адрес API. После проверки SSH и Docker можно
-развернуть ветку `dev`. Когда Desktop подтвердит ключ нового бэкенда по
-указанному адресу, откроется регистрация аккаунта.
+В Desktop откройте «Аккаунты» → «Развернуть свой сервер». Введите SSH-адрес и
+нажмите «Развернуть». Desktop проверит SSH и Docker, установит `dev` и запустит
+Caddy. После получения сертификата и проверки ключа бэкенда Desktop покажет
+публичный адрес и предложит создать аккаунт. Если используете SSH-алиас или
+другой адрес для подключения по SSH, укажите отдельно публичный IP или домен.
+Если на Debian или Ubuntu ещё нет Docker или Python, Desktop установит их из
+репозиториев дистрибутива. В CLI тот же сценарий включает `--install-runtime`.
+Для других дистрибутивов нужны установленные Docker и Python 3.9+.
+
+Домен должен указывать на сервер. Для публичного IP Caddy использует короткий
+сертификат Let's Encrypt и автоматически продлевает его. Для автоматического
+HTTPS порты TCP 80 и 443 должны быть свободны на сервере и доступны из интернета.
 
 На компьютере нужны Python 3.10+, Git, .NET SDK 8+ и OpenSSH. Для пароля SSH
 или приватного ключа с парольной фразой установите Paramiko
 (`python -m pip install paramiko`) и укажите явный `user@host`. Вариант
 «SSH config / агент» использует стандартную конфигурацию OpenSSH. Ключ SSH-сервера
 должен быть предварительно проверен и добавлен в `known_hosts`.
-Контейнер слушает только loopback сервера. Настройте TLS-прокси на указанный
-порт с сохранением пути API и передачей WebSocket Upgrade.
+Контейнер бэкенда слушает только loopback сервера. В CLI укажите
+`--public-host` для автоматического HTTPS. Установка на сервер с уже настроенным
+TLS-прокси доступна через CLI с указанием `--port` и `--path-base`.
 
 ```sh
-python tools/deploy/deploy.py --host root@your-server --key ~/.ssh/backend_key deploy --repo https://github.com/alex-pods/decentralized-messenger.git --branch dev --name my-dev --port 18090 --accept-build
+python tools/deploy/deploy.py --host root@chat.example.org --key ~/.ssh/backend_key deploy --branch dev --name my-dev --public-host chat.example.org --install-runtime --accept-build
 ```
 
 CLI скачивает выбранную ветку локально, фиксирует commit, публикует `Messenger.Api.dll` и передаёт файлы по SSH. Сервер собирает образ **тем же Dockerfile**, выбрав стадию `prebuilt`: серверный SDK и исходники не нужны. Это также позволяет разворачивать старые совместимые ветки, в которых ещё нет Dockerfile. Временные checkout, publish и серверный build context удаляются; приложение остаётся только в Docker image.

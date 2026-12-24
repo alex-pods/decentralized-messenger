@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Deploy a selected Messenger branch in Docker over OpenSSH."""
 import argparse
-import base64
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -12,7 +11,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import zlib
 from urllib.parse import urlsplit
 
 DEFAULT_REPO = 'https://github.com/alex-pods/decentralized-messenger.git'
@@ -91,18 +89,30 @@ class SSH:
         self.client = client
 
     def call(self, request):
-        source = Path(__file__).with_name('remote.py').read_text(encoding='utf-8')
+        directory = Path(__file__).parent
+        modules = {'public_https': (directory / 'public_https.py').read_text(encoding='utf-8')}
         if request['action'] == 'migrate':
-            migration = Path(__file__).with_name('migration.py').read_text(encoding='utf-8')
-            source = ("import types,sys\nm=types.ModuleType('migration')\nsys.modules['migration']=m\nexec("+
-                      repr(migration)+",m.__dict__)\n") + source
-        # Keep the SSH command below Windows' command-line limit without leaving a remote helper file.
-        payload = base64.b64encode(zlib.compress(source.encode('utf-8'))).decode('ascii')
-        bootstrap = "import base64,zlib;exec(compile(zlib.decompress(base64.b64decode('" + payload + "')),'<messenger-deploy>','exec'))"
-        command = ('sudo -n ' if self.sudo else '') + 'python3 -c ' + shlex.quote(bootstrap)
+            modules['migration'] = (directory / 'migration.py').read_text(encoding='utf-8')
+        payload = json.dumps([modules, (directory / 'remote.py').read_text(encoding='utf-8'), request])
+        # Send source on stdin so Windows/OpenSSH command-line length stays constant.
+        bootstrap = ("import io,json,sys,types\n"
+                     "modules,source,request=json.load(sys.stdin)\n"
+                     "for name,code in modules.items():\n"
+                     "    module=sys.modules[name]=types.ModuleType(name)\n"
+                     "    exec(compile(code,name+'.py','exec'),module.__dict__)\n"
+                     "sys.stdin=io.StringIO(json.dumps(request))\n"
+                     "exec(compile(source,'remote.py','exec'),{'__name__':'__main__'})")
+        return json.loads(self.run('python3 -c ' + shlex.quote(bootstrap), payload, request['action']))
+
+    def install_runtime(self):
+        source = Path(__file__).with_name('runtime.sh').read_text(encoding='utf-8')
+        self.run('sh -s', source, 'prepare Docker and Python', timeout=900)
+
+    def run(self, command, payload, operation, timeout=300):
+        command = ('sudo -n ' if self.sudo else '') + command
         if self.client:
-            stdin, stdout, stderr = self.client.exec_command(command, timeout=300)
-            stdin.write(json.dumps(request))
+            stdin, stdout, stderr = self.client.exec_command(command, timeout=timeout)
+            stdin.write(payload)
             stdin.channel.shutdown_write()
             with ThreadPoolExecutor(max_workers=1) as drain:
                 errors = drain.submit(stderr.read)
@@ -110,15 +120,14 @@ class SSH:
                 error = errors.result()
             if error: print(error.decode('utf-8', errors='replace'), file=sys.stderr)
             if stdout.channel.recv_exit_status():
-                raise ValueError(f"SSH operation {request['action']} failed")
-            return json.loads(output)
+                raise ValueError(f"SSH operation {operation} failed")
+            return output
         port = ['-p', str(self.port)] if self.port is not None else []
         result = subprocess.run(['ssh', *self.options, *port, self.host, command],
-                                input=json.dumps(request), text=True, encoding='utf-8',
-                                stdout=subprocess.PIPE)
+                                input=payload.encode('utf-8'), stdout=subprocess.PIPE)
         if result.returncode:
-            raise ValueError(f"SSH operation {request['action']} failed (exit {result.returncode}); see remote error above")
-        return json.loads(result.stdout)
+            raise ValueError(f"SSH operation {operation} failed (exit {result.returncode}); see remote error above")
+        return result.stdout
 
     def upload(self, path, target):
         # target is an agent-generated path, never caller-controlled shell text.
@@ -206,6 +215,7 @@ def main():
     migrate.add_argument('--source-stopped', action='store_true', help='Declare source writer is stopped; required for --apply')
     deploy = commands.add_parser('deploy')
     deploy.add_argument('--check-only', action='store_true', help='Validate SSH, Docker and deployment parameters without deploying')
+    deploy.add_argument('--install-runtime', action='store_true', help='Install missing Docker and Python on Debian or Ubuntu')
     deploy.add_argument('--repo', type=repository, default=DEFAULT_REPO)
     deploy.add_argument('--branch', type=branch_name, required=True)
     deploy.add_argument('--name', help='Instance name; defaults to repository + branch hash')
@@ -217,7 +227,8 @@ def main():
                         help='Keep delivered secret ciphertext for 1–365 days (default: 30)')
     deploy.add_argument('--asset-source', help='HTTPS directory for optional assets (current profile)')
     deploy.add_argument('--embeddings-url', help='Private embedding service URL reachable from the backend container (current profile)')
-    deploy.add_argument('--port', type=int, default=18090, help='Backend TCP port (not the SSH port)')
+    deploy.add_argument('--port', type=int, help='Backend TCP port (default: 18090, or automatic with --public-host)')
+    deploy.add_argument('--public-host', help='Automatically manage HTTPS for this domain or public IP')
     deploy.add_argument('--listen', choices=['127.0.0.1', '0.0.0.0'], default='127.0.0.1')
     deploy.add_argument('--path-base', default='', help='Optional proxy prefix, e.g. /api/dev')
     deploy.add_argument('--accept-build', action='store_true', help='Execute reviewed branch code on this build machine')
@@ -244,12 +255,21 @@ def main():
         parser.error('Secret Chat options require the current profile')
     if args.embeddings_url and args.profile != 'current':
         parser.error('--embeddings-url requires the current profile')
+    if args.install_runtime and args.check_only:
+        parser.error('--check-only cannot install dependencies')
     name = args.name or instance_name(args.repo, args.branch)
     request = {'action': 'preflight', 'name': name, 'repo': args.repo, 'branch': args.branch,
-               'port': args.port, 'listen': args.listen, 'path_base': args.path_base, 'profile': args.profile,
+               'port': args.port if args.port is not None else (0 if args.public_host else 18090),
+               'listen': args.listen, 'path_base': args.path_base, 'profile': args.profile,
                'antiflood': args.antiflood, 'asset_source': args.asset_source,
                'secret_chats': args.secret_chats, 'secret_retention_days': args.secret_retention_days,
                'embeddings_url': args.embeddings_url}
+    if args.public_host is not None:
+        request.update(public_host=args.public_host.lower(), path_base=args.path_base or '/api/' + name)
+    if args.install_runtime:
+        from remote import validate
+        validate(request)
+        ssh.install_runtime()
     info = ssh.call(request)
     def report(result):
         if args.desktop_json:

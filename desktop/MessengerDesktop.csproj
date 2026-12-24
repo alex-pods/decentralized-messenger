@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>MessengerDesktop</RootNamespace>
+    <AssemblyName>MessengerDesktop</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="../tools/deploy/deploy.py;../tools/deploy/remote.py;../tools/deploy/public_https.py;../tools/deploy/runtime.sh" Link="SelfHosting/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../backend/Dockerfile;../backend/docker-entrypoint.sh" Link="SelfHosting/backend/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Compile Include="../backend/Infrastructure/EntityIds.cs" Link="EntityIds.cs" />
+    <Compile Include="../backend/Infrastructure/ServerIdentityProof.cs" Link="ServerIdentityProof.cs" />
+    <Compile Include="../backend/Infrastructure/SecretChatWire.cs" Link="SecretChatWire.cs" />
+    <InternalsVisibleTo Include="AntispamChecks" />
+    <InternalsVisibleTo Include="ServerIdentityChecks" />
+    <InternalsVisibleTo Include="DesktopHistoryChecks" />
+    <InternalsVisibleTo Include="AttachmentViewerChecks" />
+    <InternalsVisibleTo Include="SearchChecks" />
+    <Content Include="Antispam\LICENSE-three.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Antispam\NOTICE-media.txt" CopyToOutputDirectory="PreserveNewest" />
+    <AvaloniaResource Include="Assets\Wallpapers\*.svg" />
+    <Content Include="Assets\Wallpapers\NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\LUCIDE-LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <AvaloniaResource Include="Assets\Twemoji\*.png" />
+    <AvaloniaResource Include="Assets\Media\*.png" />
+    <Content Include="Assets\Twemoji\LICENSE-GRAPHICS" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\Twemoji\NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(SecretChatNativeLibrary)' != ''">
+    <Content Include="$(SecretChatNativeLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BergamotTranslatorSharp" Version="0.7.0" />
+    <PackageReference Include="LanguageDetection.Ai" Version="1.1.0" />
+    <PackageReference Include="Panlingo.LanguageIdentification.FastText" Version="0.8.1" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.11" />
+    <PackageReference Include="Avalonia" Version="11.2.1" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="LibVLCSharp" Version="3.10.2" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.1" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.1" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
+  </ItemGroup>
+
+</Project>

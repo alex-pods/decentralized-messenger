@@ -1,0 +1,42 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="MessengerDesktop.Attachments.Composer.AttachmentComposerView">
+  <Grid RowDefinitions="*,Auto" Margin="12">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="8">
+        <TextBlock Text="Вложения" FontSize="18" FontWeight="SemiBold"/>
+        <TextBlock Text="До 10 файлов по 10 МБ" Classes="caption"/>
+        <WrapPanel>
+          <Button Name="Choose" Content="Выбрать файлы" Click="ChooseClicked" Margin="0,0,6,4"/>
+          <Button Name="Record" Content="Записать голос" Click="RecordClicked" Margin="0,0,0,4"/>
+        </WrapPanel>
+        <ItemsControl Name="FileList">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,6,0">
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"/>
+                  <TextBlock Text="{Binding Details}" Classes="caption" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+                <Button Grid.Column="1" Content="Убрать" Click="RemoveClicked" AutomationProperties.Name="{Binding Name, StringFormat='Убрать {0}'}"/>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Name="DurationLabel"/>
+        <WrapPanel>
+          <Button Name="Stop" Content="Остановить запись" Click="StopClicked" Margin="0,0,6,4"/>
+          <Button Name="Discard" Content="Сбросить запись" Click="DiscardClicked" Margin="0,0,6,4"/>
+          <Button Name="Preview" Content="Прослушать" Click="PreviewClicked" Margin="0,0,0,4"/>
+        </WrapPanel>
+        <TextBox Name="CaptionBox" Watermark="Подпись (необязательно)" AutomationProperties.Name="Подпись"
+                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="110" TextChanged="CaptionChanged"/>
+        <TextBlock Name="Status" TextWrapping="Wrap"/>
+        <TextBlock Name="ErrorLabel" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}"/>
+      </StackPanel>
+    </ScrollViewer>
+    <WrapPanel Grid.Row="1" Margin="0,8,0,0" HorizontalAlignment="Right">
+      <Button Name="Cancel" Content="Отмена" Click="CancelClicked" Margin="0,0,6,0"/>
+      <Button Name="SendButton" Classes="primary" Click="SendClicked"/>
+    </WrapPanel>
+  </Grid>
+</UserControl>

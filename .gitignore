@@ -11,6 +11,9 @@
 *.sln.docstates
 *.env
 
+# macOS Finder
+.DS_Store
+
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs
 
@@ -426,3 +429,25 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Локальные артефакты бэкенда
+*.db
+*.db-wal
+*.db-shm
+*.identity.key
+*.identity.key.*.part
+localfiles/
+publish.tar.gz
+local_run.log
+swagger_local.json
+keys/
+files/
+/assets/training/
+/backend/assets/training/
+/backend/Media/Training/*.mp4
+
+/backend-v2/**/bin/
+/backend-v2/**/obj/
+/backend-v2/**/.vs/
+/backend-v2/**/*.db
+/backend-v2/**/*.db-*

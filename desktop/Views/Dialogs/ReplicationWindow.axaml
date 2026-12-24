@@ -1,0 +1,74 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:MessengerDesktop" x:Class="MessengerDesktop.Views.Dialogs.ReplicationWindow"
+        Title="Репликация сервера" Width="490" MinWidth="360" MinHeight="320" MaxHeight="740"
+        SizeToContent="Height" WindowStartupLocation="CenterOwner" Background="{DynamicResource RaisedBrush}">
+  <ScrollViewer Classes="dialogScroll" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="24,20,24,24" Spacing="14">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Border CornerRadius="10" Background="{DynamicResource ChatSelectionBrush}" Padding="10">
+          <local:Glyph Data="{StaticResource IcServer}" Width="22" Height="22" Foreground="{DynamicResource AccentBrush}"/>
+        </Border>
+        <TextBlock Grid.Column="1" Text="Репликация" Margin="12,0" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        <Button Grid.Column="2" x:Name="Disconnect" Content="Сменить узел" Classes="link" IsVisible="False"/>
+      </Grid>
+      <StackPanel x:Name="Credentials" Spacing="12">
+        <TextBlock Classes="secondary" TextWrapping="Wrap" Text="Подключитесь к серверу, которым хотите управлять. Для резервного узла укажите его собственный адрес."/>
+        <StackPanel Spacing="5">
+          <TextBlock Classes="field" Text="Адрес узла"/>
+          <TextBox x:Name="Address" Watermark="https://example.org/messenger" AutomationProperties.Name="Адрес узла"/>
+        </StackPanel>
+        <StackPanel Spacing="5">
+          <TextBlock Classes="field" Text="Ключ администратора"/>
+          <TextBox x:Name="AdminKey" PasswordChar="●" AutomationProperties.Name="Ключ администратора"/>
+          <TextBlock Classes="caption" Text="Ключ нужен только на время работы с панелью." TextWrapping="Wrap"/>
+        </StackPanel>
+        <Button x:Name="Connect" Content="Подключиться" Classes="primary" HorizontalAlignment="Stretch"/>
+      </StackPanel>
+      <StackPanel x:Name="Dashboard" IsVisible="False" Spacing="14">
+        <SelectableTextBlock x:Name="Endpoint" Classes="caption" TextWrapping="Wrap"/>
+        <Border Background="{DynamicResource HoverFill}" CornerRadius="12" Padding="14,12">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="4" VerticalAlignment="Center">
+                <TextBlock x:Name="RoleLabel" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock x:Name="StateLabel" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap"/>
+              </StackPanel>
+              <Button Grid.Column="1" x:Name="Refresh" Content="Обновить" Classes="secondaryAction"/>
+            </Grid>
+            <StackPanel x:Name="Stats" Spacing="4" IsVisible="False">
+              <TextBlock x:Name="LastCopy" TextWrapping="Wrap" Classes="caption"/>
+              <TextBlock x:Name="Media" TextWrapping="Wrap" Classes="caption"/>
+              <TextBlock x:Name="Reason" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <StackPanel x:Name="Editor" Spacing="12">
+          <StackPanel x:Name="RolePicker" Spacing="4">
+            <TextBlock Classes="field" Text="Режим работы"/>
+            <ComboBox x:Name="Mode" HorizontalAlignment="Stretch" AutomationProperties.Name="Режим работы"/>
+          </StackPanel>
+          <StackPanel x:Name="ReplicaFields" Spacing="10">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="field" Text="Адрес основного сервера"/>
+              <TextBox x:Name="Source" Watermark="https://example.org/messenger" AutomationProperties.Name="Адрес основного сервера"/>
+            </StackPanel>
+            <Grid ColumnDefinitions="*,110">
+              <TextBlock Text="Интервал, сек." VerticalAlignment="Center"/>
+              <TextBox Grid.Column="1" x:Name="Interval" MaxLength="5" AutomationProperties.Name="Интервал в секундах"/>
+            </Grid>
+          </StackPanel>
+          <TextBlock x:Name="Hint" TextWrapping="Wrap" Classes="caption"/>
+          <Button x:Name="Apply" Content="Применить настройки" Classes="primary" HorizontalAlignment="Stretch"/>
+        </StackPanel>
+        <StackPanel x:Name="Promotion" IsVisible="False" Spacing="8">
+          <Border Classes="workspaceDivider"/>
+          <TextBlock Text="Аварийное переключение" FontWeight="SemiBold"/>
+          <TextBlock Text="Сначала остановите прежний основной сервер. Записи после последней полной копии могут быть потеряны." TextWrapping="Wrap" Classes="caption"/>
+          <Button x:Name="Promote" Classes="secondaryAction" Content="Сделать основным" HorizontalAlignment="Stretch"/>
+        </StackPanel>
+      </StackPanel>
+      <TextBlock x:Name="Notice" IsVisible="False" TextWrapping="Wrap" Foreground="{DynamicResource AccentBrush}"/>
+      <TextBlock x:Name="Problem" IsVisible="False" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}"/>
+    </StackPanel>
+  </ScrollViewer>
+</Window>

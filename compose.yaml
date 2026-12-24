@@ -1,0 +1,66 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        REVISION: ${REVISION:-unknown}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-18090}:8080"
+    environment:
+      MESSENGER_PATH_BASE: ${MESSENGER_PATH_BASE:-}
+      MESSENGER_ANTISPAM: ${MESSENGER_ANTISPAM:-false}
+      MESSENGER_ASSET_SOURCE: ${MESSENGER_ASSET_SOURCE:-}
+      MESSENGER_SECRET_CHATS: ${MESSENGER_SECRET_CHATS:-false}
+      MESSENGER_SECRET_RETENTION_DAYS: ${MESSENGER_SECRET_RETENTION_DAYS:-30}
+      MESSENGER_SEARCH: ${MESSENGER_SEARCH:-true}
+      MESSENGER_EMBEDDINGS_URL: http://embeddings:8091
+      MESSENGER_REPLICATION_ROLE: ${MESSENGER_REPLICATION_ROLE:-standalone}
+      MESSENGER_REPLICATION_TOKEN: ${MESSENGER_REPLICATION_TOKEN:-}
+      MESSENGER_REPLICATION_ADMIN_TOKEN: ${MESSENGER_REPLICATION_ADMIN_TOKEN:-}
+      MESSENGER_REPLICATION_SOURCE: ${MESSENGER_REPLICATION_SOURCE:-}
+      MESSENGER_REPLICATION_INTERVAL: ${MESSENGER_REPLICATION_INTERVAL:-30}
+      MESSENGER_REPLICATION_PROMOTE: ${MESSENGER_REPLICATION_PROMOTE:-false}
+    volumes:
+      - messenger-data:/state
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,noexec,size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "2"
+  embeddings:
+    build:
+      context: ./embeddings
+    environment:
+      EMBEDDING_THREADS: ${EMBEDDING_THREADS:-2}
+    volumes:
+      - messenger-models:/models
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,noexec,size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=5)"]
+      interval: 30s
+      timeout: 6s
+      start_period: 300s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "2"
+volumes:
+  messenger-data:
+  messenger-models:

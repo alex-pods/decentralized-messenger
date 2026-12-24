@@ -1,0 +1,55 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:MessengerDesktop" xmlns:conv="using:Avalonia.Data.Converters"
+             x:Class="MessengerDesktop.Views.PinnedMessagesView" x:Name="Root">
+  <UserControl.Resources>
+    <DataTemplate x:Key="PinRow">
+      <Grid ColumnDefinitions="*,Auto">
+        <Button Classes="workspaceRow" Cursor="Hand" ToolTip.Tip="Перейти к сообщению"
+                AutomationProperties.Name="{Binding OpenLabel}"
+                Command="{Binding $parent[UserControl].DataContext.OpenPinFromListCommand}" CommandParameter="{Binding}">
+          <StackPanel Spacing="4">
+            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Text="{Binding Attribution}" Classes="caption" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Button>
+        <Button Grid.Column="1" Classes="icon" Width="36" VerticalAlignment="Center"
+                ToolTip.Tip="Действия закрепа" AutomationProperties.Name="Действия закрепа"
+                IsVisible="{Binding CanRemove}" Click="OnPinActions">
+          <local:Glyph Data="{StaticResource IcMore}" Width="16" Height="16"/>
+        </Button>
+      </Grid>
+    </DataTemplate>
+  </UserControl.Resources>
+  <ScrollViewer Classes="dialogScroll" HorizontalScrollBarVisibility="Disabled" AllowAutoHide="False">
+    <StackPanel Spacing="12">
+      <StackPanel IsVisible="{Binding HasSharedPins}" Spacing="3">
+        <StackPanel Orientation="Horizontal" Spacing="7" Margin="8,0,0,4">
+          <local:Glyph Data="{StaticResource IcPin}" Width="15" Height="15" Foreground="{DynamicResource LabelBrush}"/>
+          <TextBlock Text="Для всех" Classes="workspaceSection"/>
+        </StackPanel>
+        <ItemsControl ItemsSource="{Binding SharedPins}" ItemTemplate="{StaticResource PinRow}"/>
+      </StackPanel>
+      <Border Classes="workspaceDivider">
+        <Border.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="HasSharedPins"/>
+            <Binding Path="HasDevicePins"/>
+          </MultiBinding>
+        </Border.IsVisible>
+      </Border>
+      <StackPanel IsVisible="{Binding HasDevicePins}" Spacing="3">
+        <StackPanel Orientation="Horizontal" Spacing="7" Margin="8,0,0,4">
+          <local:Glyph Data="{StaticResource IcDevice}" Width="15" Height="15" Foreground="{DynamicResource LabelBrush}"/>
+          <TextBlock Text="На этом устройстве" Classes="workspaceSection"/>
+        </StackPanel>
+        <ItemsControl ItemsSource="{Binding DevicePins}" ItemTemplate="{StaticResource PinRow}"/>
+      </StackPanel>
+      <TextBlock Text="Закрепов пока нет" Classes="secondary" Margin="8,5,8,7" IsVisible="{Binding PinListEmpty}"/>
+      <TextBlock Text="Загрузка закрепов…" Classes="secondary" Margin="8,5" IsVisible="{Binding PinsLoading}"/>
+      <StackPanel Margin="8,5" Spacing="8" IsVisible="{Binding PinsLoadError, Converter={x:Static conv:ObjectConverters.IsNotNull}}">
+        <TextBlock Text="{Binding PinsLoadError}" TextWrapping="Wrap"/>
+        <Button Content="Повторить" Command="{Binding RetryPinsCommand}" Classes="secondaryAction" HorizontalAlignment="Left"/>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

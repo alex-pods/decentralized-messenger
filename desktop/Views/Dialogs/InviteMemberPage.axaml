@@ -1,0 +1,21 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:MessengerDesktop.Views.Dialogs" xmlns:conv="using:Avalonia.Data.Converters" xmlns:local="using:MessengerDesktop"
+             x:Class="MessengerDesktop.Views.Dialogs.InviteMemberPage">
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer Classes="dialogScroll" HorizontalScrollBarVisibility="Disabled">
+      <views:PeopleSearch/>
+    </ScrollViewer>
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" Margin="0,14,0,0"
+          IsVisible="{Binding InviteCandidate, Converter={x:Static conv:ObjectConverters.IsNotNull}}">
+      <StackPanel VerticalAlignment="Center" Margin="0,0,12,0" Spacing="3">
+        <TextBlock Text="{Binding InviteCandidate.NameLabel}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <TextBlock Text="{Binding InviteCandidate.TagLabel}" Classes="caption"/>
+      </StackPanel>
+      <local:DismissButton Grid.Column="1" Classes="compact" Margin="0,0,8,0" VerticalAlignment="Center"
+                           Command="{Binding ClearInviteCandidateCommand}" IsEnabled="{Binding !InviteMemberCommand.IsRunning}"
+                           ToolTip.Tip="Убрать выбранного участника" AutomationProperties.Name="Убрать выбранного участника"/>
+      <Button Grid.Column="2" Content="Пригласить" Command="{Binding InviteMemberCommand}"
+              Classes="primary" VerticalAlignment="Center"/>
+    </Grid>
+  </Grid>
+</UserControl>

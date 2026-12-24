@@ -1,0 +1,50 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:MessengerDesktop" xmlns:conv="using:Avalonia.Data.Converters" x:Class="MessengerDesktop.Views.Dialogs.PeopleSearch" x:Name="Root">
+  <StackPanel Spacing="8">
+    <StackPanel Spacing="6">
+      <TextBox x:Name="PersonTag" Classes="search chatSearch" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+               Watermark="Имя или @тег" AutomationProperties.Name="Имя или тег пользователя">
+        <TextBox.InnerLeftContent>
+          <local:Glyph Data="{StaticResource IcSearch}" Width="15" Height="15" Margin="12,0,0,0" Foreground="{DynamicResource LabelBrush}"/>
+        </TextBox.InnerLeftContent>
+        <TextBox.InnerRightContent>
+          <local:DismissButton Classes="compact" Click="OnClearTag" AutomationProperties.Name="Очистить тег"
+            IsVisible="{Binding Text, ElementName=PersonTag, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
+        </TextBox.InnerRightContent>
+      </TextBox>
+    </StackPanel>
+    <TextBlock Text="{Binding SearchHint}" IsVisible="{Binding SearchHint, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+               Classes="caption" TextWrapping="Wrap" Margin="4,0"/>
+    <Button Content="Повторить поиск" Classes="link" Command="{Binding SearchCommand}" IsVisible="{Binding PeopleSearchFailed}" HorizontalAlignment="Left"/>
+    <ScrollViewer x:Name="ResultsScroll" Classes="dialogScroll" HorizontalScrollBarVisibility="Disabled" MaxHeight="236"
+                  AllowAutoHide="False">
+    <ItemsControl x:Name="TagResults" ItemsSource="{Binding SearchResults}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <Button Classes="workspaceRow personResult" Command="{Binding DataContext.PickUserCommand, ElementName=Root}" CommandParameter="{Binding}"
+                  AutomationProperties.Name="{Binding Label}"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="8,6" Margin="0,2">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Border Classes="avatar" Width="30" Height="30" ClipToBounds="True" Background="{Binding Id, Converter={StaticResource AvatarBrush}}">
+                <Panel>
+                  <Image Source="{Binding Avatar}" Stretch="UniformToFill" IsVisible="{Binding HasAvatar}"/>
+                  <TextBlock Classes="avatarText" Text="{Binding Label, Converter={StaticResource Initial}}" IsVisible="{Binding !HasAvatar}"/>
+                </Panel>
+              </Border>
+              <StackPanel Grid.Column="1" Margin="12,0,0,0" Spacing="3" VerticalAlignment="Center">
+                <TextBlock Text="{Binding NameLabel}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding TagLabel}" Classes="caption" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+              <Panel Grid.Column="2" Width="16" Height="16" Margin="8,0,0,0">
+                <local:Glyph Data="{StaticResource IcCompose}" Width="16" Height="16"
+                             IsVisible="{Binding DataContext.IsOpeningDirectChat, ElementName=Root}"/>
+                <local:Glyph Data="{StaticResource IcPlus}" Width="16" Height="16"
+                             IsVisible="{Binding !DataContext.IsOpeningDirectChat, ElementName=Root}"/>
+              </Panel>
+            </Grid>
+          </Button>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    </ScrollViewer>
+  </StackPanel>
+</UserControl>
